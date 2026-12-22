@@ -9,6 +9,25 @@ new Function("exports", "require", ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS }
 }).outputText)(dm, require);
 
+const stock = {};
+const stockSource = fs.readFileSync(require.resolve("../src/components/materials/stock.ts"), "utf8");
+new Function("exports", "require", ts.transpileModule(stockSource, {
+  compilerOptions: {target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS}
+}).outputText)(stock, id=>id==="./dm"?dm:require(id));
+
+test("planning consumes each reserve once and accounts for the real destination",()=>{
+  const rows=dm.lines({items:[{code:"DTR01",zone:"A",qty:20,unit:"u"}],events:[
+    {kind:"receive",idx:0,qty:10,depot:"MITA"},
+    {kind:"receive",idx:0,qty:5,depot:"Mansouriah"},
+    {kind:"field",idx:0,qty:4,depot:"MITA",zone:"B"}
+  ]});
+  assert.deepEqual(stock.breakdown(rows),[5,6,5,4]);
+  const need=(zone_id,quantity,start_date,unit="u")=>({quantity,tasks:{zone_id,start_date},project_equipment:{code:"dtr01",unit}});
+  const result=stock.planning(rows,[need("A",5,"2027-01-02"),need("A",8,"2027-01-01"),need("B",4,"2027-01-03"),need("A",3,null,"m")]);
+  assert.deepEqual(result.map(n=>n.available),[11,3,4,null]);
+  assert.deepEqual(result.map(n=>n.missing),[0,2,0,null]);
+});
+
 test("DM number, partial receipts and actual dispatch by depot", () => {
   assert.equal(dm.code(9), "DM-0009");
   assert.equal(dm.code(10000), "DM-10000");

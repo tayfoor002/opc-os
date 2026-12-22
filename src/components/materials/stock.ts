@@ -1,0 +1,54 @@
+import { key, round, lines } from "./dm";
+export type Row = ReturnType<typeof lines>[number];
+export type Need = {
+  quantity: number;
+  tasks: { title: string; start_date: string | null; zone_id: string | null };
+  project_equipment: { code: string; unit: string; name: string };
+};
+export const units = (rows: Row[]) =>
+  Array.from(new Set(rows.map((r) => r.item.unit)));
+export const total = (rows: Row[], get: (r: Row) => number) =>
+  round(rows.reduce((s, r) => s + get(r), 0));
+export const terrain = (r: Row, id: string) =>
+  round(
+    r.moves.reduce(
+      (s, e) => s + (e.kind === "field" && e.zone === id ? Number(e.qty) : 0),
+      0,
+    ),
+  );
+export function breakdown(rows: Row[]) {
+  return [
+    total(rows, (r) => r.waiting),
+    total(rows, (r) => r.stock[0]),
+    total(rows, (r) => r.stock[1]),
+    total(rows, (r) => r.field),
+  ];
+}
+export function planning(rows: Row[], needs: Need[]) {
+  const pools = new Map<string, number>();
+  return [...needs]
+    .sort((a, b) =>
+      (a.tasks.start_date || "9999").localeCompare(
+        b.tasks.start_date || "9999",
+      ),
+    )
+    .map((n) => {
+      const { code, unit } = n.project_equipment,
+        id = n.tasks.zone_id;
+      const same = rows.filter(
+        (r) => key(r.item.code) === key(code) && r.item.unit === unit,
+      );
+      const k = JSON.stringify([key(code), unit, id]);
+      if (!id || !same.length) return { ...n, available: null, missing: null };
+      const available =
+        pools.get(k) ??
+        total(
+          same,
+          (r) =>
+            (r.item.zone === id ? r.stock[0] + r.stock[1] : 0) + terrain(r, id),
+        );
+      const remaining = round(available - Number(n.quantity));
+      pools.set(k, Math.max(0, remaining));
+      return { ...n, available, missing: Math.max(0, -remaining) };
+    });
+}

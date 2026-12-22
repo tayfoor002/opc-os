@@ -9,7 +9,6 @@ import {
   FileSpreadsheet,
   Plus,
   Camera,
-  Package,
   ChevronRight,
   X,
 } from "lucide-react";
@@ -31,7 +30,20 @@ import {
   type EventDM,
   type Sheet,
 } from "./dm";
+import {
+  Distribution,
+  Flow,
+  Zones,
+  Reservations,
+  DepotArt,
+  Article,
+  Alerts,
+  Milestones,
+} from "./Visuals";
+import { Scene } from "./Scenes";
+import { type Need } from "./stock";
 import "./logistics.css";
+import "./visuals.css";
 
 type Zone = { id: string; name: string };
 const tabs = [
@@ -39,6 +51,8 @@ const tabs = [
   "Catalogue",
   "Dépôts",
   "Terrain",
+  "Zones",
+  "Synthèse",
   "Inventaire existant",
 ];
 const labels = {
@@ -60,7 +74,12 @@ export function Logistics() {
   const [project, setProject] = useState("");
   const [zones, setZones] = useState<Zone[]>([]);
   const [list, setList] = useState<DM[]>([]);
-  const [tab, T] = useState(0),
+  const [needs, setNeeds] = useState<Need[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [article, setArticle] = useState("");
+  const [table, setTable] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [tab, T] = useState(5),
     [query, Q] = useState(""),
     [filter, F] = useState("");
   const [active, A] = useState(""),
@@ -92,7 +111,7 @@ export function Logistics() {
   async function load() {
     const p = await db.from("projects").select("id").eq("code", "PDD").single();
     if (p.error) throw p.error;
-    const [z, d] = await Promise.all([
+    const [z, d, n] = await Promise.all([
       db
         .from("zones")
         .select("id,name")
@@ -103,7 +122,19 @@ export function Logistics() {
         .select("*")
         .eq("project_id", p.data.id)
         .order("number", { ascending: false }),
+      db
+        .from("task_equipment")
+        .select(
+          "quantity,tasks!inner(title,start_date,zone_id),project_equipment!inner(code,unit,name)",
+        )
+        .eq("tasks.project_id", p.data.id)
+        .eq("project_equipment.project_id", p.data.id)
+        .neq("tasks.status", "done")
+        .eq("usage_status", "planned")
+        .limit(1000),
     ]);
+    setFailed(!!n.error || n.data?.length === 1000);
+    setNeeds((n.data || []) as unknown as Need[]);
     if (z.error || d.error) throw z.error || d.error;
     setProject(p.data.id);
     setZones(z.data);
@@ -130,6 +161,7 @@ export function Logistics() {
   }, []);
   const dm = list.find((d) => d.id === active);
   function open(id: string) {
+    setArticle("");
     A(id);
     E("");
     P("");
@@ -205,20 +237,23 @@ export function Logistics() {
     for (const e of d.events)
       if (e.url && e.idx !== undefined)
         images.set(key(d.items[e.idx].code), e.url);
-  const shown = rows.filter(
+  const searched = rows.filter((r) =>
+    key(
+      [
+        code(r.dm.number),
+        zone(r.item.zone),
+        r.item.name,
+        r.item.code,
+        r.dm.origin,
+        r.dm.requester,
+        ...r.dm.events.map((e) => e.ref),
+      ].join(" "),
+    ).includes(key(query)),
+  );
+  const shown = searched.filter(
     (r) =>
       (!filter || r.item.zone === filter) &&
-      key(
-        [
-          code(r.dm.number),
-          zone(r.item.zone),
-          r.item.name,
-          r.item.code,
-          r.dm.origin,
-          r.dm.requester,
-          ...r.dm.events.map((e) => e.ref),
-        ].join(" "),
-      ).includes(key(query)),
+      (!(tab === 1 && pending) || r.waiting > 0),
   );
   const requests = [...new Set(shown.map((r) => r.dm))];
   const groups = new Map<string, typeof rows>();
@@ -247,6 +282,11 @@ export function Logistics() {
       t: 3,
     },
   ];
+  function go(i: number) {
+    T(i);
+    setPending(false);
+  }
+  const view = { rows: shown, zone, open };
   const selected = sheets.find((s) => s.sheet === sheet);
   const cur = dm && lines(dm)[move.idx];
   const max = cur
@@ -331,13 +371,13 @@ export function Logistics() {
         </button>
       </header>
       <nav>
-        {tabs.map((s, i) => (
-          <button key={s} aria-pressed={tab === i} onClick={() => T(i)}>
-            {s}
+        {[5,0,1,2,3,4,6].map((i) => (
+          <button key={tabs[i]} aria-pressed={tab === i} onClick={() => go(i)}>
+            {tabs[i]}
           </button>
         ))}
       </nav>
-      {tab === 4 ? (
+      {tab === 6 ? (
         <MaterialsWorkspace />
       ) : (
         <>
@@ -363,13 +403,118 @@ export function Logistics() {
           </div>
           <div className="dm-metrics">
             {metrics.map(({ name, n, icon: Icon, t }) => (
-              <button key={name} onClick={() => T(t)}>
+              <button
+                key={name}
+                onClick={() => {
+                  go(t);
+                  setPending(t === 1);
+                }}
+              >
                 <Icon />
                 <strong key={n}>{loading ? "…" : n}</strong>
                 {name}
               </button>
             ))}
           </div>
+          {!loading && !error && tab === 5 && (
+            <>
+              <Flow rows={shown} go={go} />
+              <div className="dm-grid">
+                <section className="dm-panel">
+                  <Distribution {...view} />
+                  <Reservations {...view} />
+                </section>
+                <Alerts
+                  rows={rows}
+                  needs={needs}
+                  failed={failed}
+                  filter={filter}
+                  zone={zone}
+                />
+              </div>
+            </>
+          )}
+          {!loading && tab === 4 && (
+            <Zones
+              {...view}
+              rows={searched}
+              zones={zones}
+              selected={filter}
+              choose={F}
+            />
+          )}
+          {tab === 1 && (
+            <div className="lg-head">
+              <div>
+                <button
+                  className="dm-tag"
+                  aria-pressed={pending}
+                  onClick={() => setPending(!pending)}
+                >
+                  {pending ? "À recevoir ×" : "À recevoir"}
+                </button>
+              </div>
+              <button onClick={() => setTable(!table)}>
+                {table ? "Vue cartes" : "Vue tableau"}
+              </button>
+            </div>
+          )}
+          {tab === 1 && table && (
+            <section className="dm-panel dm-table">
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      "Référence",
+                      "Désignation",
+                      "Unité",
+                      "Demandé",
+                      "À recevoir",
+                      "MITA",
+                      "Mansouriah",
+                      "Terrain",
+                    ].map((h) => (
+                      <th key={h}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...groups].map(([k, g]) => (
+                    <tr key={k}>
+                      <td>
+                        <button
+                          className="dm-tag"
+                          onClick={() => setArticle(k)}
+                        >
+                          {g[0].item.code} ↗
+                        </button>
+                      </td>
+                      <td>{g[0].item.name}</td>
+                      <td>{g[0].item.unit}</td>
+                      {[
+                        g.map((r) => r.item.qty),
+                        g.map((r) => r.waiting),
+                        g.map((r) => r.stock[0]),
+                        g.map((r) => r.stock[1]),
+                        g.map((r) => r.field),
+                      ].map((ns, i) => (
+                        <td key={i}>{round(ns.reduce((s, n) => s + n, 0))}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!groups.size && empty}
+            </section>
+          )}
+          {article && groups.has(article) && (
+            <Article
+              {...view}
+              rows={groups.get(article)!}
+              image={images.get(key(groups.get(article)![0].item.code))}
+              close={() => setArticle("")}
+            />
+          )}
           {!loading && tab === 0 && (
             <section className="dm-panel">
               <h2>
@@ -424,7 +569,7 @@ export function Logistics() {
               ))}
             </section>
           )}
-          {tab === 1 && (
+          {tab === 1 && !table && (
             <div className="dm-grid">
               {!groups.size && empty}
               {[...groups].map(([k, g]) => {
@@ -439,7 +584,7 @@ export function Logistics() {
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={img} alt={r.item.name} />
                       ) : (
-                        <Package size={48} />
+                        <Scene type="box" />
                       )}
                       <label>
                         <Camera size={17} /> Photo
@@ -462,7 +607,12 @@ export function Logistics() {
                         />
                       </label>
                     </div>
-                    <small>{r.item.code}</small>
+                    <div className="lg-head">
+                      <small>{r.item.code}</small>
+                      <button onClick={() => setArticle(k)}>
+                        Fiche matériel ↗
+                      </button>
+                    </div>
                     <h2>{r.item.name}</h2>
                     <p>
                       {sum((v) => v.item.qty)} {r.item.unit} demandés ·{" "}
@@ -496,8 +646,9 @@ export function Logistics() {
             <div className="dm-grid">
               {depots.map((d, i) => (
                 <section key={d} className="dm-panel">
-                  <Warehouse />
-                  <h2>Base de stockage {d}</h2>
+                  <DepotArt i={i} rows={shown} />
+                  <Reservations {...view} depot={i} />
+                  <h3>Articles disponibles</h3>
                   {shown.some((r) => r.stock[i])
                     ? shown
                         .filter((r) => r.stock[i])
@@ -769,6 +920,7 @@ export function Logistics() {
                 <p>
                   {dm.origin} → Base prévue · {dm.depot}
                 </p>
+                <Milestones dm={dm} />
                 <div className="dm-table">
                   <table>
                     <thead>
@@ -1049,15 +1201,23 @@ export function Logistics() {
                   </form>
                 </details>
                 <h3>Historique</h3>
-                {[...dm.events].reverse().map((e, i) => (
-                  <p className="dm-event" key={i}>
-                    <b>{labels[e.kind]}</b> {e.ref}{" "}
-                    {e.sheet && "· feuille " + e.sheet}{" "}
-                    {e.idx !== undefined && dm.items[e.idx].code} {e.qty}{" "}
-                    {e.depot} {e.zone && " → " + zone(e.zone)} {e.reason}
-                    <small>{new Date(e.at!).toLocaleString("fr-FR")}</small>
+                <div className="lg-timeline">
+                  {[...dm.events].reverse().map((e, i) => (
+                    <p className="dm-event" data-kind={e.kind} key={i}>
+                      <b>{labels[e.kind]}</b> {e.ref}{" "}
+                      {e.sheet && "· feuille " + e.sheet}{" "}
+                      {e.idx !== undefined && dm.items[e.idx].code} {e.qty}{" "}
+                      {e.depot} {e.zone && " → " + zone(e.zone)} {e.reason}
+                      <small>{new Date(e.at!).toLocaleString("fr-FR")}</small>
+                    </p>
+                  ))}
+                  <p className="dm-event">
+                    <b>Création · {code(dm.number)}</b>
+                    <small>
+                      {dm.requested} · {dm.requester}
+                    </small>
                   </p>
-                ))}
+                </div>
               </>
             )}
           </div>
