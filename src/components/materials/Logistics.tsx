@@ -70,6 +70,9 @@ const tabs = [
   "Inventaire existant",
 ];
 const labels = {
+  identify: "Repères du plan",
+  assign: "Repère affecté",
+  install: "Pose confirmée",
   attachment: "Pièce jointe",
   issue: "Problème signalé",
   resolved: "Problème résolu",
@@ -96,6 +99,11 @@ export function Logistics() {
   const [needs, setNeeds] = useState<Need[]>([]);
   const [failed, setFailed] = useState(false);
   const [article, setArticle] = useState("");
+  const [focus, setFocus] = useState("");
+  function trace(r: (typeof rows)[number]) {
+    setFocus(r.dm.id + ":" + r.idx);
+    setArticle(key(r.item.code));
+  }
   const [table, setTable] = useState(false);
   const [pending, setPending] = useState(false);
   const [tab, T] = useState(5),
@@ -207,7 +215,7 @@ export function Logistics() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const dm = list.find((d) => d.id === active);
-  function open(id: string) {
+  function open(id: string, idx = 0) {
     setArticle("");
     A(id);
     E("");
@@ -217,8 +225,8 @@ export function Logistics() {
     W([]);
     const d = list.find((v) => v.id === id);
     M({
-      idx: 0,
-      kind: d && lines(d)[0].unassigned > 0 ? "split" : "receive",
+      idx,
+      kind: d && lines(d)[idx].unassigned > 0 ? "split" : "receive",
       depot: d && depots.includes(d.depot) ? d.depot : depots[0],
       zone: "",
       qty: "",
@@ -318,6 +326,16 @@ export function Logistics() {
         r.item.code,
         r.dm.origin,
         r.dm.requester,
+        ...r.moves
+          .filter((e) => e.kind === "identify")
+          .flatMap((e) => [
+            e.qr,
+            e.plan,
+            e.reference,
+            e.version,
+            zone(e.zone!),
+            ...e.names!,
+          ]),
         r.item.originalCode,
         r.item.palette,
         r.dm.items[0].source?.recipient,
@@ -332,6 +350,7 @@ export function Logistics() {
   );
   const requests = [...new Set(shown.map((r) => r.dm))];
   const groups = byReference(shown);
+  const tracked = article ? byReference(rows).get(article) : undefined;
   const metrics = [
     { name: "Demandes", n: requests.length, icon: FileSpreadsheet, t: 0 },
     {
@@ -467,7 +486,7 @@ export function Logistics() {
           {!active && alert}
           <div className="dm-filters">
             <input
-              placeholder="DM, DTR, désignation, réf. DACHSER…"
+              placeholder="DM, DTR, QR, repère, plan…"
               aria-label="Recherche"
               value={query}
               onChange={(e) => Q(e.target.value)}
@@ -573,12 +592,14 @@ export function Logistics() {
                         <td>
                           <button
                             className="dm-tag"
-                            onClick={() => setArticle(k)}
+                            onClick={() => trace(g[0])}
                           >
                             {g[0].item.code} ↗
                           </button>
                         </td>
-                        <td>{g[0].item.name}</td>
+                        <td>
+                          {[...new Set(g.map((v) => v.item.name))].join(" · ")}
+                        </td>
                         <td>{g[0].item.unit}</td>
                         {[
                           g.map((r) => r.item.qty),
@@ -599,14 +620,6 @@ export function Logistics() {
               </table>
               {!groups.size && empty}
             </section>
-          )}
-          {article && groups.has(article) && (
-            <Article
-              {...view}
-              rows={groups.get(article)!}
-              image={images.get(key(groups.get(article)![0].item.code))}
-              close={() => setArticle("")}
-            />
           )}
           {!loading && tab === 0 && (
             <section className="dm-panel">
@@ -706,11 +719,11 @@ export function Logistics() {
                     </div>
                     <div className="lg-head">
                       <small>{r.item.code}</small>
-                      <button onClick={() => setArticle(k)}>
-                        Fiche matériel ↗
-                      </button>
+                      <button onClick={() => trace(g[0])}>Flux & pose ↗</button>
                     </div>
-                    <h2>{r.item.name}</h2>
+                    <h2>
+                      {[...new Set(g.map((v) => v.item.name))].join(" · ")}
+                    </h2>
                     <small>
                       {new Set(g.map((v) => v.dm.id)).size} demande(s) ·{" "}
                       {g.length} ligne(s) ·{" "}
@@ -748,7 +761,7 @@ export function Logistics() {
                       <button
                         key={d.id}
                         className="dm-tag"
-                        onClick={() => open(d.id)}
+                        onClick={() => trace(g.find((v) => v.dm.id === d.id)!)}
                       >
                         {code(d.number)} ·{" "}
                         {byUnit(g.filter((v) => v.dm === d))
@@ -826,7 +839,16 @@ export function Logistics() {
           )}
         </>
       )}
-      {active && (
+      {tracked && (
+        <Article
+          {...view}
+          rows={tracked}
+          {...{ focus, append, busy, run, zones, alert, query }}
+          image={images.get(article)}
+          close={() => setArticle("")}
+        />
+      )}
+      {active && !tracked && (
         <div className="dm-overlay">
           <div
             role="dialog"
@@ -925,6 +947,7 @@ export function Logistics() {
                         "DACHSER Mohammedia",
                         "DACHSER Mansouriah",
                         "DACHSER Sidi Hajjaj",
+                        "Equans FR",
                       ].map((v) => (
                         <option key={v}>{v}</option>
                       ))}
@@ -969,9 +992,7 @@ export function Logistics() {
                           )?.item;
                           change(
                             i,
-                            known
-                              ? { code: c, name: known.name, unit: known.unit }
-                              : { code: c },
+                            known ? { code: c, unit: known.unit } : { code: c },
                           );
                         }}
                       />
@@ -1128,7 +1149,10 @@ export function Logistics() {
                       {lines(dm).map((r) => (
                         <tr key={r.idx}>
                           <td>
-                            <b>{r.item.code}</b>
+                            <b>{r.item.code}</b>{" "}
+                            <button type="button" onClick={() => trace(r)}>
+                              Voir le flux ↗
+                            </button>
                             <small>
                               {r.item.name} {r.item.palette}
                               {r.item.excelRow && (
@@ -1428,7 +1452,8 @@ export function Logistics() {
                 <div className="lg-timeline">
                   {[...dm.events].reverse().map((e, i) => (
                     <p className="dm-event" data-kind={e.kind} key={i}>
-                      <b>{labels[e.kind]}</b> {e.category} {e.unit} {e.ref}{" "}
+                      <b>{labels[e.kind]}</b> {e.names?.join(", ")} {e.marker}{" "}
+                      {e.category} {e.unit} {e.ref}{" "}
                       {e.sheet && "· feuille " + e.sheet}{" "}
                       {e.idx !== undefined && dm.items[e.idx].code} {e.qty}{" "}
                       {e.depot} {e.zone && " → " + zone(e.zone)} {e.reason}

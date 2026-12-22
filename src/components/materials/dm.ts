@@ -27,11 +27,20 @@ export type Item = {
   palette: string;
 };
 export type EventDM = {
+  names?: string[];
+  marker?: string;
+  qr?: string;
+  plan?: string;
+  reference?: string;
+  version?: string;
   ticket?: string;
   category?: string;
   path?: string;
   unit?: string;
   kind:
+    | "identify"
+    | "assign"
+    | "install"
     | "split"
     | "attachment"
     | "issue"

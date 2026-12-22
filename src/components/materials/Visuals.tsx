@@ -1,3 +1,4 @@
+import { EquipmentFlow, type TrackingProps } from "./EquipmentFlow";
 import { useState } from "react";
 import {
   ArrowUpRight,
@@ -25,7 +26,7 @@ import { type DM, lines, code, depots, round } from "./dm";
 type View = {
   rows: Row[];
   zone: (id: string) => string;
-  open: (id: string) => void;
+  open: (id: string, idx?: number) => void;
 };
 const stages = [
   "À recevoir",
@@ -285,7 +286,7 @@ export function Zones({
                   onClick={() => open(r.dm.id)}
                 >
                   <span>
-                    {r.item.code} · {r.item.name}
+                    Type · {r.item.code}
                     <small>
                       {code(r.dm.number)}
                       {r.item.zone !== z.id
@@ -409,15 +410,9 @@ export function Article({
   open,
   close,
   image,
-}: View & { close: () => void; image?: string }) {
+  ...tracking
+}: View & TrackingProps & { close: () => void; image?: string }) {
   const [r] = rows;
-  const events = rows
-    .flatMap((v) =>
-      v.moves
-        .filter((e) => e.kind === "receive" || e.kind === "field")
-        .map((e) => ({ e, v })),
-    )
-    .sort((a, b) => String(b.e.at).localeCompare(String(a.e.at)));
   return (
     <div className="dm-overlay">
       <section
@@ -434,46 +429,22 @@ export function Article({
             <X />
           </button>
         </header>
-        <div className="lg-feature">
-          <div className="dm-photo">
-            {image ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={image} alt={r.item.name} />
-            ) : (
-              <Scene type="box" />
-            )}
+        <EquipmentFlow {...{ rows, zone, open, ...tracking }} />
+        <details>
+          <summary>Bilan du type · toutes les demandes</summary>
+          <div className="lg-feature">
+            <div className="dm-photo">
+              {image ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={image} alt={r.item.name} />
+              ) : (
+                <Scene type="box" />
+              )}
+            </div>
+            <Distribution rows={rows} zone={zone} open={open} />
           </div>
-          <Distribution rows={rows} zone={zone} open={open} />
-        </div>
-        <Reservations rows={rows} zone={zone} open={open} />
-        <h3>Demandes associées</h3>
-        {rows.map((v) => (
-          <button
-            className="dm-tag"
-            key={v.dm.id + v.idx}
-            onClick={() => open(v.dm.id)}
-          >
-            {code(v.dm.number)} · {zone(v.item.zone)} · {v.item.qty}{" "}
-            {v.item.unit}
-            {v.item.palette ? " · " + v.item.palette : ""}
-          </button>
-        ))}
-        <h3>Mouvements</h3>
-        {!events.length && <p>Aucun mouvement enregistré.</p>}
-        {events.map(({ e, v }, i) => (
-          <button key={i} className="dm-row" onClick={() => open(v.dm.id)}>
-            <span>
-              {code(v.dm.number)} · {e.depot}
-              {e.zone ? " → " + zone(e.zone) : " · Réception"}
-              <small>
-                {new Date(e.at!).toLocaleString("fr-FR")} {e.reason}
-              </small>
-            </span>
-            <b>
-              {e.qty} {v.item.unit}
-            </b>
-          </button>
-        ))}
+          <Reservations rows={rows} zone={zone} open={open} />
+        </details>
       </section>
     </div>
   );

@@ -15,6 +15,22 @@ new Function("exports", "require", ts.transpileModule(stockSource, {
   compilerOptions: {target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS}
 }).outputText)(stock, id=>id==="./dm"?dm:require(id));
 
+test("shared QR and individually installed signals do not debit stock twice",()=>{
+ const items=[{code:"DTR001",unit:"u",qty:70},{code:"DTR001",unit:"u",qty:2}]
+ const events=[
+  {kind:"receive",idx:0,depot:"MITA",qty:70},
+  {kind:"identify",idx:0,qr:"Q1",zone:"Casa",names:Array.from({length:70},(_,i)=>"S"+i)},
+  {kind:"field",idx:0,depot:"MITA",zone:"Casa",qty:3},
+  {kind:"assign",idx:0,zone:"Casa",marker:"S1"},
+  {kind:"install",idx:0,zone:"Casa",marker:"S1"}
+ ]
+ const [a,b]=dm.lines({items,events})
+ assert.deepEqual(stock.breakdown([a]),[0,67,0,3,0])
+ assert.equal(stock.terrain(a,"Casa"),3)
+ assert.equal(b.moves.length,0)
+ assert.equal(b.waiting,2)
+})
+
 test("one DTR denotes one type across orders, not one physical piece",()=>{
  const a=dm.lines({items:[{code:"DTR001",qty:5,unit:"u"},{code:"DTR001",qty:2,unit:"u"}],events:[]})
  const b=dm.lines({items:[{code:"dtr001",qty:7,unit:"u"},{code:"DTR001",qty:50,unit:"m"}],events:[]})
