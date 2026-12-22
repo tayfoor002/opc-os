@@ -15,13 +15,20 @@ new Function("exports", "require", ts.transpileModule(stockSource, {
   compilerOptions: {target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS}
 }).outputText)(stock, id=>id==="./dm"?dm:require(id));
 
+test("one DTR denotes one type across orders, not one physical piece",()=>{
+ const a=dm.lines({items:[{code:"DTR001",qty:5,unit:"u"},{code:"DTR001",qty:2,unit:"u"}],events:[]})
+ const b=dm.lines({items:[{code:"dtr001",qty:7,unit:"u"},{code:"DTR001",qty:50,unit:"m"}],events:[]})
+ const types=stock.byReference([...a,...b])
+ assert.equal(types.size,1)
+ assert.deepEqual(stock.byUnit(types.get("DTR001")).map(g=>stock.total(g,r=>r.item.qty)),[14,50])
+})
 test("planning consumes each reserve once and accounts for the real destination",()=>{
   const rows=dm.lines({items:[{code:"DTR01",zone:"A",qty:20,unit:"u"}],events:[
     {kind:"receive",idx:0,qty:10,depot:"MITA"},
     {kind:"receive",idx:0,qty:5,depot:"Mansouriah"},
     {kind:"field",idx:0,qty:4,depot:"MITA",zone:"B"}
   ]});
-  assert.deepEqual(stock.breakdown(rows),[5,6,5,4]);
+  assert.deepEqual(stock.breakdown(rows),[5,6,5,4,0]);
   const need=(zone_id,quantity,start_date,unit="u")=>({quantity,tasks:{zone_id,start_date},project_equipment:{code:"dtr01",unit}});
   const result=stock.planning(rows,[need("A",5,"2027-01-02"),need("A",8,"2027-01-01"),need("B",4,"2027-01-03"),need("A",3,null,"m")]);
   assert.deepEqual(result.map(n=>n.available),[11,3,4,null]);
@@ -57,10 +64,30 @@ test("DACHSER header mismatch and signature footer", async () => {
   const [result] = await dm.readBook(new File([xlsx.write(book,{type:"buffer",bookType:"xlsx"})],"test.xlsx"));
   assert.equal(result.ref,"274");
   assert.equal(result.sheet,"275");
-  assert.deepEqual(result.items,[{palette:"A",code:"DTR001",name:"Test",qty:1.5,hint:"Site A",stockExcel:"",excelRow:4}]);
+  assert.deepEqual(result.items,[{palette:"A",code:"DTR001",name:"Test",qty:1.5,hint:"Site A",stockExcel:"",excelRow:4,page:undefined}]);
 });
 
 const input = {};
+test("unallocated receipt can be split without a second receipt",()=>{
+ const [r]=dm.lines({items:[{qty:100}],events:[{kind:"receive",idx:0,qty:100,depot:"À répartir"},{kind:"split",idx:0,qty:70,depot:"MITA"},{kind:"split",idx:0,qty:10,depot:"Mansouriah"}]})
+ assert.deepEqual(stock.breakdown([r]),[0,70,10,0,20])
+ assert.equal(r.received,100)
+})
+test("PDF text columns, original DTR, multi-page and missing scans",()=>{
+ const pdf={}
+ new Function("exports","require",ts.transpileModule(fs.readFileSync(require.resolve("../src/components/materials/pdfRows.ts"),"utf8"),{
+ compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}
+ }).outputText)(pdf,require)
+ const row=(y,...cells)=>cells.map((text,i)=>({text,x:20+i*105,y,width:60}))
+ const page=[...row(500,"DEMANDE D'ENLEVEMENT","401"),...row(480,"DATE :","17/12/2026"),...row(460,"DEMANDEUR","Test"),...row(420,"N° PALETTE","CODE ARTICLE","DÉSIGNATION","QTE DEMANDEE","Phase/Gare"),...row(390,"P1","DTR0001","Câble","12,5","Casa Port")]
+ const [sheet]=pdf.parsePages([page,page],"test.pdf")
+ assert.equal(sheet.items.length,2)
+ assert.equal(sheet.requester,"Test")
+ assert.equal(sheet.items[1].qty,12.5)
+ assert.equal(sheet.items[1].code,"DTR0001")
+ assert.equal(sheet.date,"2026-12-17")
+ assert.throws(()=>pdf.parsePages([[]],"scan.pdf"))
+})
 new Function("exports","require",ts.transpileModule(fs.readFileSync(require.resolve("../src/components/materials/import.ts"),"utf8"),{
   compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}
 }).outputText)(input,id=>id==="./dm"?dm:require(id));

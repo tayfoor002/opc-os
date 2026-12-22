@@ -1,0 +1,69 @@
+.mat-follow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.mat-follow summary svg {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.mat-follow textarea {
+  display: block;
+  width: 100%;
+  background: white;
+  margin: 6px 0;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #ccdaeb;
+  min-height: 85px;
+}
+.mat-follow button,
+.mat-report {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.mat-report {
+  border-top: 1px solid #bccede;
+  padding-top: 8px;
+}
+.dm-wrap .mat-new,
+.dm-wrap .mat-existing,
+.dm-wrap .mat-issue {
+  display: block;
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 4px 7px;
+  border-radius: 7px;
+  font-weight: 700;
+  width: fit-content;
+  margin-top: 4px;
+}
+.dm-wrap .mat-new {
+  background: #dff7ed;
+  color: #006e58;
+}
+.dm-wrap .mat-existing {
+  background: #e6f1ff;
+  color: #1659a5;
+}
+.dm-wrap .mat-issue {
+  background: #fff0e1;
+  color: #993a0a;
+}
+.dm-dialog:has(.mat-follow) .dm-table {
+  max-height: 36vh;
+}
+.dm-dialog:has(.mat-follow) th {
+  position: sticky;
+  top: 0;
+}
+.dm-dialog .dm-warning {
+  position: relative;
+}
+.dm-dialog > .dm-warning[role="alert"] {
+  position: sticky;
+  top: 52px;
+  z-index: 3;
+}

@@ -1,6 +1,7 @@
 import type { WorkBook } from "xlsx";
 export const depots = ["MITA", "Mansouriah"];
 export type Source = {
+  pendingMITA?: boolean;
   file: string;
   sheet: string;
   ref: string;
@@ -17,6 +18,7 @@ export type Item = {
   hint?: string;
   stockExcel?: string;
   excelRow?: number;
+  page?: number;
   code: string;
   name: string;
   unit: string;
@@ -25,7 +27,21 @@ export type Item = {
   palette: string;
 };
 export type EventDM = {
-  kind: "link" | "field" | "receive" | "photo" | "sent";
+  ticket?: string;
+  category?: string;
+  path?: string;
+  unit?: string;
+  kind:
+    | "split"
+    | "attachment"
+    | "issue"
+    | "resolved"
+    | "qualify"
+    | "link"
+    | "field"
+    | "receive"
+    | "photo"
+    | "sent";
   idx?: number;
   qty?: number;
   zone?: string;
@@ -38,6 +54,7 @@ export type EventDM = {
 };
 export type DM = {
   id: string;
+  archive_ref?: string;
   number: number;
   requested: string;
   requester: string;
@@ -48,7 +65,8 @@ export type DM = {
   events: EventDM[];
   revision: number;
 };
-export const code = (n: number) => "DM-" + String(n).padStart(4, "0");
+export const code = (n: number) =>
+  n < 0 ? "DACHSER " + Math.abs(n) : "DM-" + String(n).padStart(4, "0");
 export const clean = (x: unknown) =>
   String(x ?? "")
     .trim()
@@ -78,12 +96,15 @@ export function lines(dm: DM) {
           0,
         ),
       );
-    const stock = depots.map((d) => round(sum("receive", d) - sum("field", d)));
+    const stock = depots.map((d) =>
+      round(sum("receive", d) + sum("split", d) - sum("field", d)),
+    );
     return {
       item,
       idx,
       dm,
       stock,
+      unassigned: round(sum("receive", "À répartir") - sum("split")),
       waiting: round(item.qty - sum("receive")),
       received: sum("receive"),
       field: sum("field"),
@@ -101,8 +122,11 @@ export function links(dm: DM) {
 export function status(dm: DM) {
   const rows = lines(dm);
   if (rows.every((r) => r.field === r.item.qty)) return "Sur terrain";
+  if (rows.some((r) => r.unassigned > 0))
+    return "Reçu · répartition à préciser";
   if (rows.every((r) => !r.waiting)) return "Réceptionnée";
   if (rows.some((r) => r.received)) return "Réception partielle";
+  if (dm.items[0]?.source?.pendingMITA) return "En attente · MITA";
   if (links(dm).length) return "Liée DACHSER";
   return dm.events.some((e) => e.kind === "sent")
     ? "Transmise à Aziz"
@@ -177,6 +201,7 @@ export async function readBook(file: File) {
                 hint: fifth.includes("GARE") ? r[4] || "" : "",
                 stockExcel: fifth.includes("STOCK") ? r[4] || "" : "",
                 excelRow: i + 1,
+                page: undefined as number | undefined,
               },
             ];
           });
@@ -236,6 +261,7 @@ export async function exportDM(dm: DM, zone: (id: string) => string) {
       "MITA",
       "Mansouriah",
       "Terrain",
+      "Reçu à répartir",
       "Code source",
       "Phase / Gare",
       "Stock Excel",
@@ -251,6 +277,7 @@ export async function exportDM(dm: DM, zone: (id: string) => string) {
       r.received,
       ...r.stock,
       r.field,
+      r.unassigned,
       r.item.originalCode,
       r.item.hint,
       r.item.stockExcel,

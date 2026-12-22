@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { FileSpreadsheet, CheckCircle2, TriangleAlert } from "lucide-react";
 import { draft, issues, type Draft } from "./import";
-import { type DM, readBook, depots, code, isDTR, key, links } from "./dm";
+import { Badge } from "./FollowUp";
+import { readRequest } from "./readRequest";
+import { type DM, depots, code, isDTR, key, links } from "./dm";
 import "./excel.css";
 type Props = {
-  zones: { name: string; id: string }[];
+  zones: { name: string; id: string; district: string }[];
   list: DM[];
   busy: boolean;
   save: (chosen: Draft[]) => Promise<void>;
@@ -28,7 +30,7 @@ export function ExcelInput({ zones, list, busy, save }: Props) {
   }
   const options = zones.map((z) => (
     <option value={z.id} key={z.id}>
-      {z.name}
+      {z.district} · {z.name}
     </option>
   ));
   function update(p: Partial<Draft>) {
@@ -45,7 +47,7 @@ export function ExcelInput({ zones, list, busy, save }: Props) {
     setBook([]);
     select(0);
     try {
-      const sheets = await readBook(file);
+      const sheets = await readRequest(file);
       if (!sheets.some((s) => s.items.length))
         throw Error(
           "Format non reconnu. Utilisez le classeur de demandes DACHSER avec CODE ARTICLE et QTE DEMANDEE.",
@@ -62,10 +64,10 @@ export function ExcelInput({ zones, list, busy, save }: Props) {
       <div className="xl-source">
         <FileSpreadsheet />
         <label>
-          Classeur des demandes DACHSER
+          Demande DACHSER · Excel ou PDF texte
           <input
             type="file"
-            accept=".xlsx"
+            accept=".xlsx,.pdf"
             disabled={reading || busy}
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -314,9 +316,28 @@ export function ExcelInput({ zones, list, busy, save }: Props) {
                   <tbody>
                     {d.items.map((v, j) => (
                       <tr key={j}>
-                        <td>{v.excelRow}</td>
+                        <td>
+                          {v.page && "p. " + v.page + " · "}
+                          {v.excelRow}
+                        </td>
                         <td>{v.palette}</td>
-                        <td>{v.code}</td>
+                        <td>
+                          {v.code}
+                          <Badge
+                            value={v.dtr || v.code}
+                            list={list}
+                            repeat={book.some(
+                              (other, k) =>
+                                (k === index || other.chosen) &&
+                                other.items.some(
+                                  (a, i) =>
+                                    (k !== index || i < j) &&
+                                    key(a.dtr || a.code) ===
+                                      key(v.dtr || v.code),
+                                ),
+                            )}
+                          />
+                        </td>
                         <td>
                           {isDTR(v.code) ? (
                             <b>{v.code}</b>

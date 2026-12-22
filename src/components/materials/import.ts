@@ -1,8 +1,31 @@
 import { type Sheet, type DM, links, key, clean, isDTR } from "./dm";
 type Zone = { name: string; id: string };
 export function draft(s: Sheet, zones: Zone[]) {
-  const match = (name: string) =>
-    zones.find((z) => key(z.name) === key(name))?.id || "";
+  const match = (name: string) => {
+    const normalized = key(name)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/^PHASE\s*\d+[- ]*/, "")
+      .replace(/^INSTALLATIONS?\//, "")
+      .replace(/[- ]/g, "");
+    const target =
+      (
+        {
+          TRIANGLE: "TRIANGLECASA",
+          TRIANGLECASABLANCA: "TRIANGLECASA",
+          CSP: "CASAPORT",
+        } as Record<string, string>
+      )[normalized] || normalized;
+    return (
+      zones.find(
+        (z) =>
+          key(z.name)
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[- ]/g, "") === target,
+      )?.id || ""
+    );
+  };
   return {
     s,
     chosen: false,
@@ -112,6 +135,7 @@ export async function payload(d: Draft, project: string) {
       hint: i.hint,
       stockExcel: i.stockExcel,
       excelRow: i.excelRow,
+      page: i.page,
     })),
   };
 }

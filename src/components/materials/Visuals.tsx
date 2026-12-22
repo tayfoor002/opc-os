@@ -27,8 +27,14 @@ type View = {
   zone: (id: string) => string;
   open: (id: string) => void;
 };
-const stages = ["À recevoir", "MITA", "Mansouriah", "Terrain"];
-const colors = ["#ef971e", "#236de0", "#0cafa0", "#8254cc"];
+const stages = [
+  "À recevoir",
+  "MITA",
+  "Mansouriah",
+  "Terrain",
+  "Reçu à répartir",
+];
+const colors = ["#ef971e", "#236de0", "#0cafa0", "#8254cc", "#bd4667"];
 const qty = (n: number) =>
   n.toLocaleString("fr-FR", { maximumFractionDigits: 6 });
 function Stack({ values }: { values: number[] }) {
@@ -241,7 +247,7 @@ export function Zones({
   choose,
   selected,
 }: View & {
-  zones: { id: string; name: string }[];
+  zones: { id: string; name: string; district: string }[];
   choose: (id: string) => void;
   selected: string;
 }) {
@@ -258,7 +264,7 @@ export function Zones({
               <div className="lg-head">
                 <h2>
                   <MapPin size={20} />
-                  {z.name}
+                  {z.district} · {z.name}
                 </h2>
                 <button onClick={() => choose(selected ? "" : z.id)}>
                   {selected ? "Toutes les zones" : "Isoler"}

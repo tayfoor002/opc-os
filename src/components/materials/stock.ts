@@ -1,5 +1,17 @@
 import { key, round, lines } from "./dm";
 export type Row = ReturnType<typeof lines>[number];
+export function byReference(rows: Row[]) {
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) {
+    const ref = key(row.item.code);
+    if (!groups.has(ref)) groups.set(ref, []);
+    groups.get(ref)!.push(row);
+  }
+  return groups;
+}
+export function byUnit(rows: Row[]) {
+  return units(rows).map((unit) => rows.filter((r) => r.item.unit === unit));
+}
 export type Need = {
   quantity: number;
   tasks: { title: string; start_date: string | null; zone_id: string | null };
@@ -22,6 +34,7 @@ export function breakdown(rows: Row[]) {
     total(rows, (r) => r.stock[0]),
     total(rows, (r) => r.stock[1]),
     total(rows, (r) => r.field),
+    total(rows, (r) => r.unassigned),
   ];
 }
 export function planning(rows: Row[], needs: Need[]) {
