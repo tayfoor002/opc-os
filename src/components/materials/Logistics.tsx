@@ -1,0 +1,1068 @@
+"use client";
+import { useState, useEffect, useMemo } from "react";
+import {
+  ArrowRight,
+  Boxes,
+  Warehouse,
+  Truck,
+  MapPin,
+  FileSpreadsheet,
+  Plus,
+  Camera,
+  Package,
+  ChevronRight,
+  X,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { MaterialsWorkspace } from "./MaterialsWorkspace";
+import {
+  code,
+  lines,
+  depots,
+  emptyItem,
+  readBook,
+  exportDM,
+  status,
+  key,
+  round,
+  photo,
+  type DM,
+  type Item,
+  type EventDM,
+  type Sheet,
+} from "./dm";
+import "./logistics.css";
+
+type Zone = { id: string; name: string };
+const tabs = [
+  "Demandes",
+  "Catalogue",
+  "Dépôts",
+  "Terrain",
+  "Inventaire existant",
+];
+const labels = {
+  link: "Liaison DACHSER",
+  receive: "Réception",
+  field: "Sortie terrain",
+  sent: "Transmise à Aziz",
+  photo: "Photo ajoutée",
+};
+const blank = () => ({
+  requester: "",
+  requested: new Date().toLocaleDateString("sv-SE"),
+  zone: "",
+  depot: depots[0],
+  origin: "DACHSER Mohammedia",
+});
+export function Logistics() {
+  const db = useMemo(() => createClient(), []);
+  const [project, setProject] = useState("");
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [list, setList] = useState<DM[]>([]);
+  const [tab, T] = useState(0),
+    [query, Q] = useState(""),
+    [filter, F] = useState("");
+  const [active, A] = useState(""),
+    [busy, B] = useState(false),
+    [error, E] = useState(""),
+    [loading, L] = useState(true);
+  const [form, S] = useState(blank),
+    [history, H] = useState(""),
+    [items, I] = useState([emptyItem()]);
+  const [sheets, W] = useState<Sheet[]>([]),
+    [sheet, P] = useState(""),
+    [ref, R] = useState(""),
+    [verified, V] = useState(false);
+  const [move, M] = useState({
+    idx: 0,
+    kind: "receive" as "receive" | "field",
+    depot: depots[0],
+    zone: "",
+    qty: "",
+    reason: "",
+  });
+  const zone = (id: string) =>
+    zones.find((z) => z.id === id)?.name || "Zone inconnue";
+  const options = zones.map((z) => (
+    <option key={z.id} value={z.id}>
+      {z.name}
+    </option>
+  ));
+  async function load() {
+    const p = await db.from("projects").select("id").eq("code", "PDD").single();
+    if (p.error) throw p.error;
+    const [z, d] = await Promise.all([
+      db
+        .from("zones")
+        .select("id,name")
+        .eq("project_id", p.data.id)
+        .order("name"),
+      db
+        .from("material_requests")
+        .select("*")
+        .eq("project_id", p.data.id)
+        .order("number", { ascending: false }),
+    ]);
+    if (z.error || d.error) throw z.error || d.error;
+    setProject(p.data.id);
+    setZones(z.data);
+    setList(d.data);
+  }
+  async function run(fn: () => Promise<void>) {
+    if (busy) return;
+    B(true);
+    E("");
+    try {
+      await fn();
+    } catch (e) {
+      E((e as Error).message || "Opération impossible");
+    } finally {
+      B(false);
+      L(false);
+    }
+  }
+  // Load PDD once on mount. User actions explicitly refresh stale records.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void run(load), 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const dm = list.find((d) => d.id === active);
+  function open(id: string) {
+    A(id);
+    E("");
+    P("");
+    R("");
+    V(false);
+    W([]);
+    const d = list.find((v) => v.id === id);
+    M({
+      idx: 0,
+      kind: "receive",
+      depot: d?.depot || depots[0],
+      zone: "",
+      qty: "",
+      reason: "",
+    });
+    if (id === "new") {
+      S(blank());
+      H("");
+      I([emptyItem()]);
+    }
+  }
+  function change(idx: number, patch: Partial<Item>) {
+    I(items.map((v, i) => (idx === i ? { ...v, ...patch } : v)));
+  }
+  async function save() {
+    const data = {
+      ...form,
+      id: crypto.randomUUID(),
+      project_id: project,
+      number: history ? Number(history) : null,
+      items: items.map((i) => ({
+        ...i,
+        code: key(i.code),
+        name: i.name.trim(),
+        unit: i.unit.trim(),
+        zone: i.zone || form.zone,
+      })),
+    };
+    const res = await db
+      .from("material_requests")
+      .insert(data)
+      .select()
+      .single();
+    if (res.error) throw res.error;
+    setList((prev) => [res.data, ...prev].sort((a, b) => b.number - a.number));
+    A(data.id);
+    M({ ...move, depot: data.depot });
+  }
+  async function append(d: DM, event: EventDM) {
+    const res = await db
+      .from("material_requests")
+      .update({ events: [...d.events, event] })
+      .eq("id", d.id)
+      .eq("revision", d.revision)
+      .select()
+      .maybeSingle();
+    if (res.error) throw res.error;
+    if (!res.data) {
+      await load();
+      throw Error(
+        "Cette demande a changé. Vérifiez les données avant de recommencer.",
+      );
+    }
+    setList((prev) => prev.map((v) => (v.id === d.id ? res.data : v)));
+    P("");
+    R("");
+    V(false);
+    M({ ...move, qty: "", reason: "" });
+  }
+  const rows = list.flatMap(lines);
+  const images = new Map<string, string>();
+  for (const d of [...list].reverse())
+    for (const e of d.events)
+      if (e.url && e.idx !== undefined)
+        images.set(key(d.items[e.idx].code), e.url);
+  const shown = rows.filter(
+    (r) =>
+      (!filter || r.item.zone === filter) &&
+      key(
+        [
+          code(r.dm.number),
+          zone(r.item.zone),
+          r.item.name,
+          r.item.code,
+          r.dm.origin,
+          r.dm.requester,
+          ...r.dm.events.map((e) => e.ref),
+        ].join(" "),
+      ).includes(key(query)),
+  );
+  const requests = [...new Set(shown.map((r) => r.dm))];
+  const groups = new Map<string, typeof rows>();
+  for (const r of shown) {
+    const k = JSON.stringify([key(r.item.code), r.item.unit]);
+    groups.set(k, [...(groups.get(k) || []), r]);
+  }
+  const metrics = [
+    { name: "Demandes", n: requests.length, icon: FileSpreadsheet, t: 0 },
+    {
+      name: "Lignes à recevoir",
+      n: shown.filter((r) => r.waiting > 0).length,
+      icon: Truck,
+      t: 1,
+    },
+    {
+      name: "Lignes en dépôt",
+      n: shown.filter((r) => r.stock.some(Boolean)).length,
+      icon: Warehouse,
+      t: 2,
+    },
+    {
+      name: "Lignes sur terrain",
+      n: shown.filter((r) => r.field > 0).length,
+      icon: MapPin,
+      t: 3,
+    },
+  ];
+  const selected = sheets.find((s) => s.sheet === sheet);
+  const cur = dm && lines(dm)[move.idx];
+  const max = cur
+    ? move.kind === "receive"
+      ? cur.waiting
+      : cur.stock[depots.indexOf(move.depot)]
+    : 0;
+  const actual = move.zone || cur?.item.zone;
+  const mismatch =
+    selected && dm
+      ? [
+          ...new Set([
+            ...selected.items.map((i) => key(i.code)),
+            ...dm.items.map((i) => key(i.code)),
+          ]),
+        ].flatMap((k) => {
+          const total = (a: { code: string; qty: number }[]) =>
+            round(
+              a.filter((i) => key(i.code) === k).reduce((s, i) => s + i.qty, 0),
+            );
+          const a = total(dm.items),
+            b = total(selected.items);
+          return !k || a !== b || !Number.isFinite(b)
+            ? [
+                (k || "Sans code") +
+                  " · OPC " +
+                  a +
+                  " / Excel " +
+                  (Number.isFinite(b) ? b : "?"),
+              ]
+            : [];
+        })
+      : [];
+  const duplicate = list.filter((d) =>
+    d.events.some((e) => e.kind === "link" && key(e.ref || "") === key(ref)),
+  );
+  const alert = error && (
+    <p role="alert" className="dm-warning">
+      {error}{" "}
+      <button onClick={() => run(load)} type="button">
+        Actualiser
+      </button>
+    </p>
+  );
+  const empty = <p className="dm-empty">Aucune ligne pour cette sélection.</p>;
+  function rowButton(r: (typeof rows)[number], detail: string) {
+    return (
+      <button
+        className="dm-row"
+        key={r.dm.id + r.idx + detail}
+        onClick={() => open(r.dm.id)}
+      >
+        <span>
+          <b>{r.item.code}</b> · {r.item.name}
+          <small>
+            {code(r.dm.number)} · Prévu pour {zone(r.item.zone)}
+          </small>
+        </span>
+        <strong>{detail}</strong>
+        <ChevronRight size={16} />
+      </button>
+    );
+  }
+  return (
+    <div className="dm-wrap">
+      <header className="dm-hero">
+        <div>
+          <small>PDD　 /　 LOGISTIQUE CHANTIER</small>
+          <h1>Matériel</h1>
+          <div className="dm-flow">
+            <Truck /> Enlèvement <ArrowRight />
+            <Warehouse /> Stockage <ArrowRight />
+            <MapPin /> Terrain
+          </div>
+        </div>
+        <button
+          className="dm-primary"
+          disabled={!project || busy}
+          onClick={() => open("new")}
+        >
+          <Plus /> Nouvelle demande
+        </button>
+      </header>
+      <nav>
+        {tabs.map((s, i) => (
+          <button key={s} aria-pressed={tab === i} onClick={() => T(i)}>
+            {s}
+          </button>
+        ))}
+      </nav>
+      {tab === 4 ? (
+        <MaterialsWorkspace />
+      ) : (
+        <>
+          {!active && alert}
+          <div className="dm-filters">
+            <input
+              placeholder="DM, DTR, désignation, réf. DACHSER…"
+              aria-label="Recherche"
+              value={query}
+              onChange={(e) => Q(e.target.value)}
+            />
+            <select
+              aria-label="Zone prévue"
+              value={filter}
+              onChange={(e) => F(e.target.value)}
+            >
+              <option value="">Toutes les zones prévues</option>
+              {options}
+            </select>
+            <button disabled={busy} onClick={() => run(load)}>
+              Actualiser
+            </button>
+          </div>
+          <div className="dm-metrics">
+            {metrics.map(({ name, n, icon: Icon, t }) => (
+              <button key={name} onClick={() => T(t)}>
+                <Icon />
+                <strong key={n}>{loading ? "…" : n}</strong>
+                {name}
+              </button>
+            ))}
+          </div>
+          {!loading && tab === 0 && (
+            <section className="dm-panel">
+              <h2>
+                Registre OPC <small>Dernières demandes en premier</small>
+              </h2>
+              {!requests.length && !error && (
+                <div className="dm-empty">
+                  <Boxes size={42} />
+                  <b>
+                    {list.length
+                      ? "Aucune demande trouvée"
+                      : "Votre registre est prêt"}
+                  </b>
+                  {!list.length && (
+                    <p>
+                      La première nouvelle demande sera DM-0009. Les huit
+                      numéros antérieurs restent réservés.
+                    </p>
+                  )}
+                </div>
+              )}
+              {requests.map((d) => (
+                <button
+                  className="dm-row"
+                  key={d.id}
+                  onClick={() => open(d.id)}
+                >
+                  <span>
+                    <b>{code(d.number)}</b>
+                    <small>
+                      {d.requested} · {d.requester}
+                    </small>
+                  </span>
+                  <span>
+                    {zone(d.zone)}
+                    <small>
+                      {d.origin} → {d.depot}
+                    </small>
+                  </span>
+                  <span>
+                    {d.items.length} ligne(s)
+                    <small>
+                      {d.events
+                        .filter((e) => e.kind === "link")
+                        .map((e) => "DACHSER " + e.ref)
+                        .join(", ") || "Sans référence DACHSER"}
+                    </small>
+                  </span>
+                  <em>{status(d)}</em>
+                  <ChevronRight />
+                </button>
+              ))}
+            </section>
+          )}
+          {tab === 1 && (
+            <div className="dm-grid">
+              {!groups.size && empty}
+              {[...groups].map(([k, g]) => {
+                const r = g[0],
+                  img = images.get(key(r.item.code)),
+                  sum = (fn: (v: typeof r) => number) =>
+                    round(g.reduce((s, v) => s + fn(v), 0));
+                return (
+                  <section className="dm-panel" key={k}>
+                    <div className="dm-photo">
+                      {img ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={img} alt={r.item.name} />
+                      ) : (
+                        <Package size={48} />
+                      )}
+                      <label>
+                        <Camera size={17} /> Photo
+                        <input
+                          type="file"
+                          accept="image/*"
+                          hidden
+                          disabled={busy}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f)
+                              void run(async () =>
+                                append(r.dm, {
+                                  kind: "photo",
+                                  idx: r.idx,
+                                  url: await photo(f),
+                                }),
+                              );
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <small>{r.item.code}</small>
+                    <h2>{r.item.name}</h2>
+                    <p>
+                      {sum((v) => v.item.qty)} {r.item.unit} demandés ·{" "}
+                      {sum((v) => v.waiting)} à recevoir
+                    </p>
+                    <progress
+                      value={sum((v) => v.received)}
+                      max={sum((v) => v.item.qty)}
+                    />
+                    <p>
+                      MITA <b>{sum((v) => v.stock[0])}</b> · Mansouriah{" "}
+                      <b>{sum((v) => v.stock[1])}</b> · Terrain{" "}
+                      <b>{sum((v) => v.field)}</b>
+                    </p>
+                    {g.map((v) => (
+                      <button
+                        key={v.dm.id + v.idx}
+                        className="dm-tag"
+                        onClick={() => open(v.dm.id)}
+                      >
+                        {code(v.dm.number)} · {zone(v.item.zone)} · {v.item.qty}{" "}
+                        {v.item.unit}
+                      </button>
+                    ))}
+                  </section>
+                );
+              })}
+            </div>
+          )}
+          {tab === 2 && (
+            <div className="dm-grid">
+              {depots.map((d, i) => (
+                <section key={d} className="dm-panel">
+                  <Warehouse />
+                  <h2>Base de stockage {d}</h2>
+                  {shown.some((r) => r.stock[i])
+                    ? shown
+                        .filter((r) => r.stock[i])
+                        .map((r) =>
+                          rowButton(r, r.stock[i] + " " + r.item.unit),
+                        )
+                    : empty}
+                </section>
+              ))}
+            </div>
+          )}
+          {tab === 3 && (
+            <section className="dm-panel">
+              <h2>Affectations réelles par zone</h2>
+              {!shown.some((r) => r.field) && empty}
+              {zones.map((z) => {
+                const out = shown.flatMap((r) => {
+                  const n = round(
+                    r.moves.reduce(
+                      (s, e) =>
+                        s +
+                        (e.kind === "field" && e.zone === z.id
+                          ? Number(e.qty)
+                          : 0),
+                      0,
+                    ),
+                  );
+                  return n ? [rowButton(r, n + " " + r.item.unit)] : [];
+                });
+                return out.length ? (
+                  <div key={z.id}>
+                    <h3>{z.name}</h3>
+                    {out}
+                  </div>
+                ) : null;
+              })}
+            </section>
+          )}
+        </>
+      )}
+      {active && (
+        <div className="dm-overlay">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Demande matériel"
+            className="dm-dialog"
+          >
+            <header>
+              <h2>{dm ? code(dm.number) : "Nouvelle demande OPC"}</h2>
+              <button
+                aria-label="Fermer"
+                disabled={busy}
+                onClick={() => open("")}
+              >
+                <X />
+              </button>
+            </header>
+            {alert}
+            {active === "new" && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void run(save);
+                }}
+              >
+                <div className="dm-fields">
+                  <label>
+                    Numérotation
+                    <select value={history} onChange={(e) => H(e.target.value)}>
+                      <option value="">Automatique à la création</option>
+                      {Array.from({ length: 8 }, (_, i) => i + 1)
+                        .filter((n) => !list.some((d) => d.number === n))
+                        .map((n) => (
+                          <option value={n} key={n}>
+                            Historique · {code(n)}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label>
+                    Demandeur
+                    <input
+                      required
+                      value={form.requester}
+                      onChange={(e) =>
+                        S({ ...form, requester: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Date
+                    <input
+                      type="date"
+                      required
+                      value={form.requested}
+                      onChange={(e) =>
+                        S({ ...form, requested: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Zone principale
+                    <select
+                      required
+                      value={form.zone}
+                      onChange={(e) => S({ ...form, zone: e.target.value })}
+                    >
+                      <option value="">Choisir la zone</option>
+                      {options}
+                    </select>
+                  </label>
+                  <label>
+                    Provenance · saisie libre
+                    <input
+                      list="dm-origins"
+                      required
+                      value={form.origin}
+                      onChange={(e) => S({ ...form, origin: e.target.value })}
+                    />
+                    <datalist id="dm-origins">
+                      {[
+                        "DACHSER Mohammedia",
+                        "DACHSER Mansouriah",
+                        "DACHSER Sidi Hajjaj",
+                      ].map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </datalist>
+                  </label>
+                  <label>
+                    Dépôt prévu
+                    <select
+                      value={form.depot}
+                      onChange={(e) => S({ ...form, depot: e.target.value })}
+                    >
+                      {depots.map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <h3>Articles · {items.length}</h3>
+                <p>
+                  Pour répartir une quantité entre deux zones, créez deux lignes
+                  du même article.
+                </p>
+                {items.map((v, i) => (
+                  <div className="dm-item" key={i}>
+                    <label>
+                      Code DTR ou référence
+                      <input
+                        required
+                        list="dm-codes"
+                        value={v.code}
+                        onChange={(e) => {
+                          const c = e.target.value;
+                          const known = rows.find(
+                            (r) => key(r.item.code) === key(c),
+                          )?.item;
+                          change(
+                            i,
+                            known
+                              ? { code: c, name: known.name, unit: known.unit }
+                              : { code: c },
+                          );
+                        }}
+                      />
+                    </label>
+                    <label>
+                      Désignation
+                      <input
+                        required
+                        value={v.name}
+                        onChange={(e) => change(i, { name: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Qté
+                      <input
+                        required
+                        type="number"
+                        min="0.000001"
+                        step="0.000001"
+                        value={v.qty || ""}
+                        onChange={(e) => change(i, { qty: +e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Unité
+                      <input
+                        required
+                        value={v.unit}
+                        onChange={(e) => change(i, { unit: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Palette
+                      <input
+                        value={v.palette}
+                        onChange={(e) => change(i, { palette: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Zone prévue
+                      <select
+                        value={v.zone}
+                        onChange={(e) => change(i, { zone: e.target.value })}
+                      >
+                        <option value="">Zone principale</option>
+                        {options}
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      aria-label="Retirer"
+                      disabled={items.length === 1}
+                      onClick={() => I(items.filter((_, j) => i !== j))}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                ))}
+                <datalist id="dm-codes">
+                  {[...groups].map(([k, g]) => (
+                    <option key={k} value={g[0].item.code}>
+                      {g[0].item.name}
+                    </option>
+                  ))}
+                </datalist>
+                <div className="dm-actions">
+                  <button
+                    type="button"
+                    onClick={() => I([...items, emptyItem()])}
+                  >
+                    ＋ Ajouter une ligne
+                  </button>
+                  <button className="dm-primary" disabled={busy}>
+                    {history
+                      ? "Enregistrer " + code(+history)
+                      : "Générer le code et enregistrer"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {dm && cur && (
+              <>
+                <div className="dm-actions">
+                  <em>{status(dm)}</em>
+                  <button
+                    disabled={busy}
+                    onClick={() => run(() => exportDM(dm, zone))}
+                  >
+                    <FileSpreadsheet size={17} /> Export Excel
+                  </button>
+                  {!dm.events.some((e) => e.kind === "sent") && (
+                    <button
+                      disabled={busy}
+                      onClick={() => run(() => append(dm, { kind: "sent" }))}
+                    >
+                      Marquer transmise à Aziz
+                    </button>
+                  )}
+                </div>
+                <h3>
+                  {zone(dm.zone)} · {dm.requested} · {dm.requester}
+                </h3>
+                <p>
+                  {dm.origin} → Base prévue · {dm.depot}
+                </p>
+                <div className="dm-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        {[
+                          "Article",
+                          "Zone prévue",
+                          "Demandé",
+                          "À recevoir",
+                          "MITA",
+                          "Mansouriah",
+                          "Terrain",
+                        ].map((t) => (
+                          <th key={t}>{t}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {lines(dm).map((r) => (
+                        <tr key={r.idx}>
+                          <td>
+                            <b>{r.item.code}</b>
+                            <small>
+                              {r.item.name} {r.item.palette}
+                            </small>
+                          </td>
+                          <td>{zone(r.item.zone)}</td>
+                          <td>
+                            {r.item.qty} {r.item.unit}
+                          </td>
+                          <td>{r.waiting}</td>
+                          <td>{r.stock[0]}</td>
+                          <td>{r.stock[1]}</td>
+                          <td>{r.field}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <details open={!dm.events.some((e) => e.kind === "link")}>
+                  <summary>Référence DACHSER · Aziz</summary>
+                  <p>
+                    Liez le numéro confirmé par Aziz ou vérifiez une feuille
+                    Excel. Aucun mouvement de stock ne sera créé.
+                  </p>
+                  <input
+                    type="file"
+                    aria-label="Classeur DACHSER"
+                    accept=".xlsx"
+                    disabled={busy}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f)
+                        void run(async () => {
+                          P("");
+                          R("");
+                          W([]);
+                          V(false);
+                          W(await readBook(f));
+                        });
+                    }}
+                  />
+                  {!!sheets.length && (
+                    <select
+                      aria-label="Feuille DACHSER"
+                      value={sheet}
+                      onChange={(e) => {
+                        const s = sheets.find(
+                          (a) => a.sheet === e.target.value,
+                        );
+                        P(e.target.value);
+                        R(s?.sheet === s?.ref ? s?.ref || "" : "");
+                        V(false);
+                      }}
+                    >
+                      <option value="">Choisir une feuille PDD</option>
+                      {sheets.map((s) => (
+                        <option key={s.sheet} value={s.sheet}>
+                          {s.sheet} · N° {s.ref} · {s.recipient} ·{" "}
+                          {s.items.length} lignes
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {selected && (
+                    <>
+                      <p>
+                        {selected.date} · {selected.recipient} · {selected.zone}
+                      </p>
+                      {selected.sheet !== selected.ref && (
+                        <p className="dm-warning">
+                          Feuille {sheet} ≠ demande {selected.ref}. Confirmez le
+                          bon numéro avec Aziz.
+                        </p>
+                      )}
+                      <div className="dm-table">
+                        <table>
+                          <tbody>
+                            {selected.items.map((i, j) => (
+                              <tr key={j}>
+                                <td>{i.palette}</td>
+                                <td>{i.code}</td>
+                                <td>{i.name}</td>
+                                <td>{i.qty || "?"}</td>
+                                <td>{i.hint}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {mismatch.length ? (
+                        <p className="dm-warning">
+                          Écarts par code · {mismatch.join(" ; ")}
+                        </p>
+                      ) : (
+                        <p>
+                          {selected.items.length
+                            ? "Quantités concordantes par code. Vérifiez les unités."
+                            : "Format non reconnu"}
+                        </p>
+                      )}
+                    </>
+                  )}
+                  <label>
+                    N° demande DACHSER
+                    <input
+                      value={ref}
+                      onChange={(e) => {
+                        R(e.target.value);
+                        V(false);
+                      }}
+                    />
+                  </label>
+                  {!!duplicate.length && (
+                    <p className="dm-warning">
+                      Déjà liée à{" "}
+                      {duplicate.map((d) => code(d.number)).join(", ")}
+                    </p>
+                  )}
+                  <label className="dm-check">
+                    <input
+                      type="checkbox"
+                      checked={verified}
+                      onChange={(e) => V(e.target.checked)}
+                    />{" "}
+                    Je confirme la référence, les éventuels écarts et son
+                    rattachement à PDD.
+                  </label>
+                  <button
+                    disabled={
+                      busy ||
+                      !verified ||
+                      !ref.trim() ||
+                      !!duplicate.length ||
+                      (!!sheets.length && !selected?.items.length)
+                    }
+                    onClick={() =>
+                      run(() =>
+                        append(dm, { kind: "link", ref: key(ref), sheet }),
+                      )
+                    }
+                  >
+                    Lier à {code(dm.number)}
+                  </button>
+                </details>
+                <details>
+                  <summary>Réception et affectation terrain</summary>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void run(() =>
+                        append(dm, {
+                          kind: move.kind,
+                          idx: move.idx,
+                          depot: move.depot,
+                          qty: +move.qty,
+                          ...(move.kind === "field"
+                            ? { zone: actual, reason: move.reason }
+                            : {}),
+                        }),
+                      );
+                    }}
+                  >
+                    <label>
+                      Article
+                      <select
+                        value={move.idx}
+                        onChange={(e) =>
+                          M({
+                            ...move,
+                            idx: +e.target.value,
+                            qty: "",
+                            zone: "",
+                            reason: "",
+                          })
+                        }
+                      >
+                        {dm.items.map((i, j) => (
+                          <option key={j} value={j}>
+                            {j + 1} · {i.code} · {i.name} · {zone(i.zone)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="dm-fields">
+                      <label>
+                        Mouvement
+                        <select
+                          value={move.kind}
+                          onChange={(e) =>
+                            M({
+                              ...move,
+                              kind: e.target.value as "receive" | "field",
+                              qty: "",
+                            })
+                          }
+                        >
+                          <option value="receive">Réception au dépôt</option>
+                          <option value="field">Sortie vers le terrain</option>
+                        </select>
+                      </label>
+                      <label>
+                        Dépôt réel
+                        <select
+                          value={move.depot}
+                          onChange={(e) =>
+                            M({ ...move, depot: e.target.value, qty: "" })
+                          }
+                        >
+                          {depots.map((v) => (
+                            <option key={v}>{v}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Quantité · max {max} {cur.item.unit}
+                        <input
+                          type="number"
+                          required
+                          min="0.000001"
+                          step="0.000001"
+                          max={max}
+                          value={move.qty}
+                          onChange={(e) => M({ ...move, qty: e.target.value })}
+                        />
+                      </label>
+                      {move.kind === "field" && (
+                        <>
+                          <label>
+                            Zone réelle
+                            <select
+                              value={actual}
+                              onChange={(e) =>
+                                M({ ...move, zone: e.target.value })
+                              }
+                            >
+                              {options}
+                            </select>
+                          </label>
+                          {actual !== cur.item.zone && (
+                            <label>
+                              Motif de réaffectation
+                              <input
+                                required
+                                value={move.reason}
+                                onChange={(e) =>
+                                  M({ ...move, reason: e.target.value })
+                                }
+                              />
+                            </label>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    <button disabled={busy || max <= 0} className="dm-primary">
+                      Enregistrer le mouvement
+                    </button>
+                  </form>
+                </details>
+                <h3>Historique</h3>
+                {[...dm.events].reverse().map((e, i) => (
+                  <p className="dm-event" key={i}>
+                    <b>{labels[e.kind]}</b> {e.ref}{" "}
+                    {e.sheet && "· feuille " + e.sheet}{" "}
+                    {e.idx !== undefined && dm.items[e.idx].code} {e.qty}{" "}
+                    {e.depot} {e.zone && " → " + zone(e.zone)} {e.reason}
+                    <small>{new Date(e.at!).toLocaleString("fr-FR")}</small>
+                  </p>
+                ))}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,10 +1,10 @@
 import { AppLayout } from "@/components/layout/AppLayout";
-import { MaterialsWorkspace } from "@/components/materials/MaterialsWorkspace";
+import { Logistics } from "@/components/materials/Logistics";
 
 export default function Page() {
   return (
     <AppLayout>
-      <MaterialsWorkspace />
+      <Logistics />
     </AppLayout>
   );
 }

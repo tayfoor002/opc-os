@@ -1,0 +1,42 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const ts = require("typescript");
+const fs = require("node:fs");
+const xlsx = require("xlsx");
+const dm = {};
+const source = fs.readFileSync(require.resolve("../src/components/materials/dm.ts"), "utf8");
+new Function("exports", "require", ts.transpileModule(source, {
+  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS }
+}).outputText)(dm, require);
+
+test("DM number, partial receipts and actual dispatch by depot", () => {
+  assert.equal(dm.code(9), "DM-0009");
+  assert.equal(dm.code(10000), "DM-10000");
+  const request = { items: [{qty:10,zone:"A"}], events: [
+    {kind:"link",ref:"276"},
+    {kind:"receive",idx:0,depot:"MITA",qty:5},
+    {kind:"receive",idx:0,depot:"Mansouriah",qty:2},
+    {kind:"field",idx:0,depot:"MITA",zone:"B",qty:3}
+  ]};
+  const [line] = dm.lines(request);
+  assert.equal(line.waiting,3);
+  assert.deepEqual(line.stock,[2,2]);
+  assert.equal(line.item.zone,"A");
+  assert.equal(line.field,3);
+  assert.equal(dm.status(request),"Réception partielle");
+});
+
+test("DACHSER header mismatch and signature footer", async () => {
+  const book = xlsx.utils.book_new();
+  const sheet = xlsx.utils.aoa_to_sheet([
+    ["DEMANDE D'ENLEVEMENT","274"],[],
+    ["Référence","CODE ARTICLE","DESIGNATION","QTE DEMANDEE","Phase/Gare"],
+    ["A","'DTR001","Test","1,5","Site A"],
+    ["Signature :",null,"Signature :"],[null,null,"DESTINATAIRE"]
+  ]);
+  xlsx.utils.book_append_sheet(book,sheet,"275");
+  const [result] = await dm.readBook(new File([xlsx.write(book,{type:"buffer",bookType:"xlsx"})],"test.xlsx"));
+  assert.equal(result.ref,"274");
+  assert.equal(result.sheet,"275");
+  assert.deepEqual(result.items,[{palette:"A",code:"DTR001",name:"Test",qty:1.5,hint:"Site A"}]);
+});

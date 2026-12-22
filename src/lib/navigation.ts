@@ -22,7 +22,7 @@ export const navigationItems = [
   { label: "Tasks", icon: CheckSquare2, href: "/tasks" },
   { label: "Documents", icon: FileText, href: "/documents" },
   { label: "Meetings", icon: ClipboardList, href: "/meetings" },
-  { label: "Materials", icon: Package, href: "/materials" },
+  { label: "Matériel", icon: Package, href: "/materials" },
   { label: "Quality", icon: ShieldCheck, href: "/quality" },
   { label: "Import PDF / Avancement", icon: TrendingUp, href: "/progress" },
   { label: "Reporting", icon: ChartNoAxesCombined, href: "/reporting" },
