@@ -57,5 +57,37 @@ test("DACHSER header mismatch and signature footer", async () => {
   const [result] = await dm.readBook(new File([xlsx.write(book,{type:"buffer",bookType:"xlsx"})],"test.xlsx"));
   assert.equal(result.ref,"274");
   assert.equal(result.sheet,"275");
-  assert.deepEqual(result.items,[{palette:"A",code:"DTR001",name:"Test",qty:1.5,hint:"Site A"}]);
+  assert.deepEqual(result.items,[{palette:"A",code:"DTR001",name:"Test",qty:1.5,hint:"Site A",stockExcel:"",excelRow:4}]);
+});
+
+const input = {};
+new Function("exports","require",ts.transpileModule(fs.readFileSync(require.resolve("../src/components/materials/import.ts"),"utf8"),{
+  compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}
+}).outputText)(input,id=>id==="./dm"?dm:require(id));
+test("Excel preserves source, DTR and quantity without receiving stock",async()=>{
+ const book=xlsx.utils.book_new();
+ xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet([
+ ["DEMANDE D'ENLEVEMENT",123],["DATE :",46373],["DEMANDEUR","Test"],["DESTINATAIRE","MITA"],
+ ["N° PALETTE","CODE ARTICLE","DESIGNATION","QTE DEMANDEE","QTE STOCK"],
+ ["A","'DTR000018","Câble",12.5,400],["A","Réf-2","Signal",1,5]
+ ]),"123");
+ const file=new File([xlsx.write(book,{type:"buffer",bookType:"xlsx"})],"test.xlsx");
+ const [sheet]=await dm.readBook(file);
+ const draft=input.draft(sheet,[]);
+ assert.equal(draft.date,"2026-12-17");
+ assert.ok(input.issues(draft,[draft],[]).length);
+ Object.assign(draft,{chosen:true,zone:"zone",unit:"m",origin:"X"});
+ Object.assign(draft.items[1],{dtr:"DTR001",unit:"u",zone:"other"});
+ assert.deepEqual(input.issues(draft,[draft],[]),[]);
+ const record=await input.payload(draft,"PDD");
+ const saved={...record,events:[]};
+ assert.equal(record.items[0].code,"DTR000018");
+ assert.equal(record.items[1].originalCode,"Réf-2");
+ assert.equal(record.items[1].zone,"other");
+ assert.equal(record.items[0].stockExcel,"400");
+ assert.equal(dm.lines(saved)[0].waiting,12.5);
+ assert.equal(dm.lines(saved)[0].received,0);
+ assert.equal(dm.links(saved)[0].ref,"123");
+ assert.equal(record.id,(await input.payload(draft,"PDD")).id);
+ assert.ok(input.issues(draft,[draft],[saved]).length);
 });

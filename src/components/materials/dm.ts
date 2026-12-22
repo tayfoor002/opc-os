@@ -1,6 +1,22 @@
 import type { WorkBook } from "xlsx";
 export const depots = ["MITA", "Mansouriah"];
+export type Source = {
+  file: string;
+  sheet: string;
+  ref: string;
+  originalRef: string;
+  recipient: string;
+  station: string;
+  truck: string;
+  date: string;
+  requester: string;
+};
 export type Item = {
+  source?: Source;
+  originalCode?: string;
+  hint?: string;
+  stockExcel?: string;
+  excelRow?: number;
   code: string;
   name: string;
   unit: string;
@@ -75,28 +91,37 @@ export function lines(dm: DM) {
     };
   });
 }
+export function links(dm: DM) {
+  const src = dm.items?.[0]?.source;
+  return [
+    ...(src ? [{ kind: "link" as const, ref: src.ref, sheet: src.sheet }] : []),
+    ...dm.events.filter((e) => e.kind === "link"),
+  ];
+}
 export function status(dm: DM) {
   const rows = lines(dm);
   if (rows.every((r) => r.field === r.item.qty)) return "Sur terrain";
   if (rows.every((r) => !r.waiting)) return "Réceptionnée";
   if (rows.some((r) => r.received)) return "Réception partielle";
-  if (dm.events.some((e) => e.kind === "link")) return "Liée DACHSER";
+  if (links(dm).length) return "Liée DACHSER";
   return dm.events.some((e) => e.kind === "sent")
     ? "Transmise à Aziz"
     : "Créée";
 }
+export function isDTR(s: string) {
+  return /^DTR.+/i.test(clean(s));
+}
 export async function readBook(file: File) {
   const x = await import("xlsx");
-  const wb = x.read(await file.arrayBuffer(), {
-    type: "array",
-    sheetRows: 5000,
-  }) as WorkBook;
+  const wb = x.read(await file.arrayBuffer(), { type: "array" }) as WorkBook;
   return wb.SheetNames.map((sheet) => {
+    const ws = wb.Sheets[sheet];
     const rows = x.utils
-      .sheet_to_json<unknown[]>(wb.Sheets[sheet], {
+      .sheet_to_json<unknown[]>(ws, {
         header: 1,
+        range: 0,
         defval: "",
-        blankrows: false,
+        blankrows: true,
         raw: false,
       })
       .map((row) => row.map(clean));
@@ -104,28 +129,68 @@ export async function readBook(file: File) {
       (r) => key(r[1]) === "CODE ARTICLE" && key(r[3]).includes("DEMANDEE"),
     );
     const find = (prefix: string) =>
-      rows.find((r) => key(r[0]).startsWith(prefix))?.[1] || "";
-    const ref = find("DEMANDE D");
+      rows
+        .slice(0, header < 0 ? rows.length : header)
+        .findIndex((r) => key(r[0]).startsWith(prefix));
+    const text = (prefix: string) => rows[find(prefix)]?.[1] || "";
+    const dateCell = ws["B" + (find("DATE") + 1)];
+    const parsed =
+      dateCell?.t === "n"
+        ? x.SSF.parse_date_code(
+            dateCell.v + (wb.Workbook?.WBProps?.date1904 ? 1462 : 0),
+          )
+        : null;
+    const raw = text("DATE"),
+      parts = raw.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+    const pad = (v: number) => String(v).padStart(2, "0");
+    const iso = parsed
+      ? [parsed.y, pad(parsed.m), pad(parsed.d)].join("-")
+      : parts
+        ? [parts[3], pad(+parts[2]), pad(+parts[1])].join("-")
+        : /^\d{4}-\d{2}-\d{2}$/.test(raw)
+          ? raw
+          : "";
+    const fifth = key(rows[header]?.[4]);
     const items =
       header < 0
         ? []
-        : rows
-            .slice(header + 1)
-            .filter((r) => r[1] || r[3] || (r[2] && !/^(SIGNATURE|DATE|DESTINATAIRE)\s*:?$/i.test(r[2])))
-            .map((r) => ({
-              palette: r[0] || "",
-              code: r[1] || "",
-              name: r[2] || "",
-              qty: Number((r[3] || "").replace(/\s/g, "").replace(",", ".")),
-              hint: key(rows[header][4]).includes("GARE") ? r[4] : "",
-            }));
+        : rows.flatMap((r, i) => {
+            if (
+              i <= header ||
+              !(
+                r[1] ||
+                r[3] ||
+                (r[2] && !/^(SIGNATURE|DATE|DESTINATAIRE)\s*:?$/i.test(r[2]))
+              )
+            )
+              return [];
+            const c = ws["D" + (i + 1)];
+            return [
+              {
+                palette: r[0] || "",
+                code: r[1] || "",
+                name: r[2] || "",
+                qty:
+                  c?.t === "n"
+                    ? Number(c.v)
+                    : Number((r[3] || "").replace(/\s/g, "").replace(",", ".")),
+                hint: fifth.includes("GARE") ? r[4] || "" : "",
+                stockExcel: fifth.includes("STOCK") ? r[4] || "" : "",
+                excelRow: i + 1,
+              },
+            ];
+          });
     return {
       sheet,
-      ref,
+      ref: text("DEMANDE D"),
       items,
-      recipient: find("DESTINATAIRE"),
-      zone: find("GARE"),
-      date: find("DATE"),
+      recipient: text("DESTINATAIRE"),
+      zone: text("GARE"),
+      date: iso,
+      rawDate: raw,
+      requester: text("DEMANDEUR"),
+      truck: text("CAMION"),
+      file: file.name,
     };
   });
 }
@@ -143,11 +208,22 @@ export async function exportDM(dm: DM, zone: (id: string) => string) {
     ["Logistique", "Aziz"],
     [
       "Réf. DACHSER",
-      dm.events
-        .filter((e) => e.kind === "link")
+      links(dm)
         .map((e) => e.ref)
         .join(", "),
     ],
+    ...(dm.items[0]?.source
+      ? [
+          ["Fichier source", dm.items[0].source.file],
+          ["Feuille", dm.items[0].source.sheet],
+          ["N° original", dm.items[0].source.originalRef],
+          ["Destinataire", dm.items[0].source.recipient],
+          ["Gare", dm.items[0].source.station],
+          ["Camion", dm.items[0].source.truck],
+          ["Date source", dm.items[0].source.date],
+          ["Demandeur initial", dm.items[0].source.requester],
+        ]
+      : []),
     [],
     [
       "Palette / Référence",
@@ -160,6 +236,10 @@ export async function exportDM(dm: DM, zone: (id: string) => string) {
       "MITA",
       "Mansouriah",
       "Terrain",
+      "Code source",
+      "Phase / Gare",
+      "Stock Excel",
+      "Ligne source",
     ],
     ...lines(dm).map((r) => [
       r.item.palette,
@@ -171,6 +251,10 @@ export async function exportDM(dm: DM, zone: (id: string) => string) {
       r.received,
       ...r.stock,
       r.field,
+      r.item.originalCode,
+      r.item.hint,
+      r.item.stockExcel,
+      r.item.excelRow,
     ]),
   ]);
   ws["!cols"] = [25, 26, 48, 18, 12, 28, 12, 12, 16, 12].map((wch) => ({

@@ -481,7 +481,7 @@ export function Milestones({ dm }: { dm: DM }) {
           const reached = [
             true,
             dm.events.some((e) => e.kind === "sent"),
-            dm.events.some((e) => e.kind === "link"),
+            !!dm.items[0]?.source || dm.events.some((e) => e.kind === "link"),
             g.some((r) => r.received),
             g.some((r) => r.field),
           ][i];

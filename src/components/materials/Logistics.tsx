@@ -13,6 +13,9 @@ import {
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { ExcelInput } from "./ExcelInput";
+import { payload, type Draft } from "./import";
+import { links } from "./dm";
 import { MaterialsWorkspace } from "./MaterialsWorkspace";
 import {
   code,
@@ -186,6 +189,25 @@ export function Logistics() {
   function change(idx: number, patch: Partial<Item>) {
     I(items.map((v, i) => (idx === i ? { ...v, ...patch } : v)));
   }
+  async function integrate(chosen: Draft[]) {
+    await run(async () => {
+      const batch = await Promise.all(chosen.map((d) => payload(d, project)));
+      const res = await db.from("material_requests").insert(batch).select();
+      if (res.error)
+        throw Error(
+          res.error.code === "23505"
+            ? "Une référence ou un numéro existe déjà. Actualisez le registre."
+            : res.error.message,
+        );
+      setList((prev) =>
+        [...res.data, ...prev].sort((a, b) => b.number - a.number),
+      );
+      Q("");
+      F("");
+      go(0);
+      open("");
+    });
+  }
   async function save() {
     const data = {
       ...form,
@@ -246,7 +268,10 @@ export function Logistics() {
         r.item.code,
         r.dm.origin,
         r.dm.requester,
-        ...r.dm.events.map((e) => e.ref),
+        r.item.originalCode,
+        r.item.palette,
+        r.dm.items[0].source?.recipient,
+        ...links(r.dm).map((e) => e.ref),
       ].join(" "),
     ).includes(key(query)),
   );
@@ -321,7 +346,7 @@ export function Logistics() {
         })
       : [];
   const duplicate = list.filter((d) =>
-    d.events.some((e) => e.kind === "link" && key(e.ref || "") === key(ref)),
+    links(d).some((e) => key(e.ref || "") === key(ref)),
   );
   const alert = error && (
     <p role="alert" className="dm-warning">
@@ -362,16 +387,22 @@ export function Logistics() {
             <MapPin /> Terrain
           </div>
         </div>
-        <button
-          className="dm-primary"
-          disabled={!project || busy}
-          onClick={() => open("new")}
-        >
-          <Plus /> Nouvelle demande
-        </button>
+        <div className="dm-entry">
+          <button disabled={!project || busy} onClick={() => open("excel")}>
+            <FileSpreadsheet />
+            Importer Excel
+          </button>
+          <button
+            className="dm-primary"
+            disabled={!project || busy}
+            onClick={() => open("new")}
+          >
+            <Plus /> Saisie manuelle
+          </button>
+        </div>
       </header>
       <nav>
-        {[5,0,1,2,3,4,6].map((i) => (
+        {[5, 0, 1, 2, 3, 4, 6].map((i) => (
           <button key={tabs[i]} aria-pressed={tab === i} onClick={() => go(i)}>
             {tabs[i]}
           </button>
@@ -557,8 +588,7 @@ export function Logistics() {
                   <span>
                     {d.items.length} ligne(s)
                     <small>
-                      {d.events
-                        .filter((e) => e.kind === "link")
+                      {links(d)
                         .map((e) => "DACHSER " + e.ref)
                         .join(", ") || "Sans référence DACHSER"}
                     </small>
@@ -698,7 +728,13 @@ export function Logistics() {
             className="dm-dialog"
           >
             <header>
-              <h2>{dm ? code(dm.number) : "Nouvelle demande OPC"}</h2>
+              <h2>
+                {dm
+                  ? code(dm.number)
+                  : active === "excel"
+                    ? "Importer les demandes Excel"
+                    : "Nouvelle demande OPC"}
+              </h2>
               <button
                 aria-label="Fermer"
                 disabled={busy}
@@ -708,6 +744,14 @@ export function Logistics() {
               </button>
             </header>
             {alert}
+            {active === "excel" && (
+              <ExcelInput
+                zones={zones}
+                list={list}
+                busy={busy}
+                save={integrate}
+              />
+            )}
             {active === "new" && (
               <form
                 onSubmit={(e) => {
@@ -920,6 +964,24 @@ export function Logistics() {
                 <p>
                   {dm.origin} → Base prévue · {dm.depot}
                 </p>
+                {dm.items[0]?.source && (
+                  <div className="xl-source">
+                    <FileSpreadsheet />
+                    <div>
+                      <b>
+                        DACHSER {dm.items[0].source.ref} ·{" "}
+                        {dm.items[0].source.recipient}
+                      </b>
+                      <small>
+                        {dm.items[0].source.file} · Feuille{" "}
+                        {dm.items[0].source.sheet} · N° source{" "}
+                        {dm.items[0].source.originalRef} · Gare{" "}
+                        {dm.items[0].source.station || "—"} · Camion{" "}
+                        {dm.items[0].source.truck || "—"}
+                      </small>
+                    </div>
+                  </div>
+                )}
                 <Milestones dm={dm} />
                 <div className="dm-table">
                   <table>
@@ -945,6 +1007,14 @@ export function Logistics() {
                             <b>{r.item.code}</b>
                             <small>
                               {r.item.name} {r.item.palette}
+                              {r.item.excelRow && (
+                                <small>
+                                  Ligne {r.item.excelRow} ·{" "}
+                                  {r.item.originalCode} {r.item.hint}{" "}
+                                  {r.item.stockExcel &&
+                                    "· Stock Excel " + r.item.stockExcel}
+                                </small>
+                              )}
                             </small>
                           </td>
                           <td>{zone(r.item.zone)}</td>
@@ -960,7 +1030,7 @@ export function Logistics() {
                     </tbody>
                   </table>
                 </div>
-                <details open={!dm.events.some((e) => e.kind === "link")}>
+                <details open={!links(dm).length}>
                   <summary>Référence DACHSER · Aziz</summary>
                   <p>
                     Liez le numéro confirmé par Aziz ou vérifiez une feuille

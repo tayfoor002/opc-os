@@ -1,0 +1,126 @@
+.xl-source,
+.xl-input footer,
+.xl-input aside > div,
+.dm-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dm-entry,
+.xl-source,
+.xl-input footer {
+  flex-wrap: wrap;
+}
+.dm-hero .dm-entry button {
+  border-radius: 12px;
+  padding: 12px 15px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 700;
+  gap: 8px;
+  cursor: pointer;
+}
+.dm-entry button:first-child {
+  background: #fff;
+  color: #056652;
+}
+.dm-entry button:last-child {
+  background: #07317278;
+  color: white;
+  border: 1px solid #fff9;
+}
+.xl-source {
+  padding: 15px;
+  color: #00634f;
+  background: #e1f8ef;
+  border-radius: 14px;
+  margin: 10px 0;
+}
+.xl-split {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 12px;
+}
+.xl-input aside {
+  max-height: 60vh;
+  overflow: auto;
+  background: #f3f7fc;
+  border-radius: 12px;
+}
+.xl-input aside > div {
+  padding: 7px;
+  border-bottom: 1px solid #ddeaf8;
+  gap: 6px;
+}
+.xl-input .xl-current {
+  background: #dcecff;
+  box-shadow: inset 3px 0 #185fbc;
+}
+.xl-input aside button {
+  display: block;
+  background: transparent;
+  text-align: left;
+  padding: 5px;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.xl-input aside span,
+.xl-missing {
+  color: #984208;
+  font-size: 12px;
+}
+.xl-input aside strong {
+  color: #008062;
+  font-size: 12px;
+}
+.xl-input .dm-fields {
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 8px;
+}
+.xl-input .dm-table {
+  max-height: 38vh;
+}
+.xl-input .dm-table input,
+.xl-input .dm-table select {
+  min-width: 110px;
+  padding: 6px;
+}
+.xl-input .dm-table input[aria-label^="Unité"] {
+  min-width: 65px;
+}
+.xl-input th {
+  position: sticky;
+  top: 0;
+}
+.xl-input footer {
+  position: sticky;
+  bottom: -20px;
+  justify-content: space-between;
+  background: white;
+  border-top: 1px solid #d9e6f4;
+  padding: 12px 0;
+}
+.xl-input footer label {
+  margin-top: 5px;
+}
+.dm-dialog:has(.xl-input) {
+  width: min(1360px, 96vw);
+}
+.dm-dialog:has(.xl-input) header {
+  z-index: 2;
+}
+@media (max-width: 760px) {
+  .xl-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .xl-input aside {
+    max-height: 145px;
+  }
+  .xl-input footer {
+    position: static;
+  }
+  .xl-input .dm-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}
