@@ -157,11 +157,27 @@ export function Flow({ rows, go }: { rows: Row[]; go: (i: number) => void }) {
       <div className="lg-track" />
       <button onClick={() => go(2)}>
         <div className="lg-duo">
-          <Scene type="mita" />
-          <Scene type="mansouriah" />
+          {depots.map((name, i) => (
+            <span key={name}>
+              <Scene type={i ? "mansouriah" : "mita"} />
+              <b>{name}</b>
+              <small>
+                {units(rows)
+                  .map(
+                    (u) =>
+                      total(
+                        rows.filter((r) => r.item.unit === u),
+                        (r) => r.stock[i],
+                      ) +
+                      " " +
+                      u,
+                  )
+                  .join(" · ")}
+              </small>
+            </span>
+          ))}
         </div>
         <strong>Bases de stockage</strong>
-        <small>MITA · Mansouriah</small>
       </button>
       <div className="lg-track" />
       <button onClick={() => go(3)}>

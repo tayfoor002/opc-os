@@ -314,13 +314,45 @@ export function Positions({
     </section>
   );
 }
+function DepotFork({ r, exit = false }: { r: Row; exit?: boolean }) {
+  return (
+    <div aria-hidden="true" className={exit ? "op-fork op-join" : "op-fork"}>
+      <svg viewBox="0 0 40 100" preserveAspectRatio="none">
+        {depots.map((depot, i) => {
+          const used = r.moves.some(
+            (e) =>
+              e.depot === depot &&
+              (exit
+                ? e.kind === "field"
+                : e.kind === "receive" ||
+                  e.kind === "split" ||
+                  e.kind === "ship"),
+          );
+          const y = i === 0 ? 25 : 75;
+          return (
+            <path
+              key={depot}
+              className={used ? "used" : undefined}
+              vectorEffect="non-scaling-stroke"
+              d={
+                exit
+                  ? `M0 ${y} H9 Q20 ${y} 20 ${i ? 70 : 30} V${i ? 55 : 45} Q20 50 31 50 H40`
+                  : `M0 50 H9 Q20 50 20 ${i ? 55 : 45} V${i ? 70 : 30} Q20 ${y} 31 ${y} H40`
+              }
+            />
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
 export function Route({ r, zone }: { r: Row; zone: View["zone"] }) {
   const ms = marks(r),
     installed = ms.filter((m) => m.installed).length,
     done = ms.filter((m) => m.vt?.result === "Conforme").length;
   const steps = [
     ["En demande", round(r.waiting - r.transit), "box", r.dm.origin],
-    ["Expédition", r.transit, "truck", "Vers " + r.dm.depot],
+    ["Expédition", r.transit, "truck", "Prévu · " + r.dm.depot],
     ["MITA", r.stock[0], "mita", r.free[0] + " libres"],
     ["Mansouriah", r.stock[1], "mansouriah", r.free[1] + " libres"],
     [
@@ -340,7 +372,11 @@ export function Route({ r, zone }: { r: Row; zone: View["zone"] }) {
     <>
       <div className="op-route">
         {steps.map(([s, n, t, info], i) => (
-          <section key={s} className={n > 0 ? "here" : ""}>
+          <section
+            key={s}
+            style={{ gridArea: t }}
+            className={n > 0 ? "here" : ""}
+          >
             <strong>{s}</strong>
             <div className="eq-scene">
               {t === "vt" ? (
@@ -360,6 +396,8 @@ export function Route({ r, zone }: { r: Row; zone: View["zone"] }) {
             <small>{info}</small>
           </section>
         ))}
+        <DepotFork r={r} />
+        <DepotFork r={r} exit />
       </div>
       <p>
         Positions actuelles · {r.item.qty} {r.item.unit} demandés · {r.received}{" "}

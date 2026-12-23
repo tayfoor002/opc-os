@@ -80,13 +80,37 @@
   min-width: 0;
   height: 125px;
 }
-.lg-duo svg {
-  width: 62%;
-  flex: none;
+.lg-duo span {
+  width: 50%;
+  display: grid;
+  justify-items: center;
+  font-size: clamp(9px, 1.2vw, 14px);
+  color: #135780;
+  overflow-wrap: anywhere;
 }
-.lg-duo svg + svg {
-  margin-left: -22%;
-  margin-top: 22px;
+.lg-duo span + span {
+  border-left: 1px solid #bcd6e1;
+  color: #006f67;
+}
+.lg-flow .lg-duo span .lg-scene {
+  width: 100%;
+  height: clamp(36px, 7vw, 75px);
+}
+.lg-flow .lg-duo {
+  height: auto;
+  min-height: 125px;
+}
+@media (max-width: 760px) {
+  .lg-flow .lg-duo {
+    min-height: 85px;
+    flex-direction: column;
+  }
+  .lg-duo span {
+    width: 100%;
+  }
+  .lg-duo span + span {
+    border: 0;
+  }
 }
 .lg-track {
   height: 3px;
