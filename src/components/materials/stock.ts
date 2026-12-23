@@ -1,5 +1,68 @@
 import { key, round, lines } from "./dm";
 export type Row = ReturnType<typeof lines>[number];
+export function positions(r: Row, zone: (id: string) => string) {
+  const result: {
+    place: string;
+    state: string;
+    qty: number;
+    marker: string;
+  }[] = [];
+  function add(place: string, state: string, qty: number, marker = "") {
+    if (qty > 0) result.push({ place, state, qty, marker });
+  }
+  add(r.dm.origin, "En demande", round(r.waiting - r.transit));
+  add(r.dm.origin, "En expédition", r.transit);
+  add("Dépôt à préciser", "Reçu", r.unassigned);
+  r.free.forEach((n, i) => add(["MITA", "Mansouriah"][i], "Libre", n));
+  const reserved = r.moves.filter((e) => e.kind === "reserve");
+  for (const e of reserved) {
+    if (!r.moves.some((f) => f.kind === "field" && f.ticket === e.ticket))
+      add(e.depot!, "Réservé → " + zone(e.zone!), e.qty!, e.marker);
+  }
+  for (const site of new Set(
+    r.moves.filter((e) => e.kind === "field").map((e) => e.zone!),
+  )) {
+    const events = r.moves.filter((e) => e.zone === site);
+    let rest = terrain(r, site);
+    for (const a of events.filter((e) => e.kind === "assign")) {
+      const latest = (kind: string) =>
+        events.findLast((e) => e.kind === kind && e.marker === a.marker);
+      const vt = latest("vt");
+      add(
+        zone(site),
+        vt
+          ? "VT · " + vt.result
+          : latest("install")
+            ? "Installé · VT à faire"
+            : "À installer",
+        1,
+        a.marker,
+      );
+      rest = round(rest - 1);
+    }
+    for (const f of events.filter((e) => e.kind === "field" && e.ticket)) {
+      const hold = reserved.find((e) => e.ticket === f.ticket);
+      if (
+        !hold ||
+        (hold.needId === "primary" &&
+          events.some((e) => e.kind === "assign" && e.marker === hold.marker))
+      )
+        continue;
+      const n = Math.min(rest, f.qty!);
+      add(
+        zone(site),
+        hold.needId === "primary"
+          ? "Retiré · affectation à confirmer"
+          : "Composant retiré",
+        n,
+        hold.marker,
+      );
+      rest = round(rest - n);
+    }
+    add(zone(site), "Sur site · sans repère", rest);
+  }
+  return result;
+}
 // Pickups on a plan are earmarked. Only anonymous field movements form a shared pool.
 export function assignable(r: Row, site: string, marker: string) {
   const local = r.moves.filter((e) => e.zone === site);

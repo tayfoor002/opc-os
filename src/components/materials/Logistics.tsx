@@ -472,7 +472,7 @@ export function Logistics() {
           disabled={!project}
           onClick={() => panelSet(panel === "codes" ? "" : "codes")}
         >
-          № Codification · DM / PV / Documents
+          № Générateur de codes · DM / PV / Documents
         </button>
         <button disabled={!project} onClick={() => panelSet("plans")}>
           ⌖ Plans interactifs · PDF

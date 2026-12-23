@@ -61,16 +61,55 @@
   flex-wrap: wrap;
   margin: 6px 0;
 }
-.op-totals span {
+.op-totals > div > span {
   border-radius: 8px;
   background: #edf4fc;
   padding: 6px;
   font-size: 11px;
 }
-.op-totals span b {
+.op-totals > div > span b {
   display: block;
   color: #00645c;
   font-size: 14px;
+}
+.dm-wrap .op-positions button {
+  display: grid;
+  grid-template-columns: 1.4fr 0.6fr 1fr 0.9fr 1.4fr;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  padding: 8px;
+  gap: 8px;
+  margin: 4px 0;
+  border: 1px solid #d6e5ee;
+  border-left: 4px solid #159e97;
+  background: #f5faff;
+  color: #163955;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.dm-wrap .op-positions button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.op-positions small {
+  display: block;
+  font-weight: 400;
+}
+.op-positions strong {
+  background: #c6f6ec;
+  color: #075a57;
+  padding: 5px;
+  border-radius: 6px;
+  text-align: center;
+}
+@media (max-width: 680px) {
+  .dm-wrap .op-positions button {
+    grid-template-columns: 1fr 1fr;
+  }
+  .op-positions button span:last-child {
+    grid-column: 1/-1;
+  }
 }
 .op-route {
   display: grid;

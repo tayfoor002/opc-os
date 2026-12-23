@@ -15,6 +15,19 @@ new Function("exports", "require", ts.transpileModule(stockSource, {
   compilerOptions: {target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS}
 }).outputText)(stock, id=>id==="./dm"?dm:require(id));
 
+test("three pieces across two sites and one depot are counted once after VT",()=>{
+ const [r]=dm.lines({items:[{code:"DTR1",name:"Signal",qty:3,unit:"u"}],events:[
+ {kind:"receive",depot:"MITA",qty:3},
+ {kind:"field",depot:"MITA",zone:"Triangle",qty:1},
+ {kind:"field",depot:"MITA",zone:"Casa Port",qty:1},
+ ...["assign","install","vt"].map(kind=>({kind,zone:"Triangle",marker:"S1",result:"Conforme"}))
+ ].map(e=>({...e,idx:0}))})
+ const p=stock.positions(r,id=>id)
+ assert.deepEqual(p.map(v=>[v.place,v.qty,v.marker]),[["MITA",1,""],["Triangle",1,"S1"],["Casa Port",1,""]])
+ assert.equal(p[1].state,"VT · Conforme")
+ assert.equal(p[2].state,"Sur site · sans repère")
+})
+
 test("plan reservations lock availability until pickup and stay tied to their own marker",()=>{
  const items=[{code:"DTR",name:"Signal + Cilleton",qty:5,unit:"u"}]
  const events=[{kind:"receive",qty:3},{kind:"reserve",needId:"primary",ticket:"r1",marker:"S1",qty:1}]

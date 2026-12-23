@@ -1,7 +1,15 @@
 import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { code, depots, round, key, type DM, type EventDM } from "./dm";
-import { byUnit, byReference, total, terrain, type Row } from "./stock";
+import {
+  byUnit,
+  byReference,
+  total,
+  terrain,
+  positions,
+  type Row,
+} from "./stock";
+import { ClipboardCheck } from "lucide-react";
 import { Scene } from "./Scenes";
 import type { TrackingProps } from "./EquipmentFlow";
 type View = { zone: (id: string) => string; rows: Row[] };
@@ -79,6 +87,9 @@ export function Report({
     r.surplus,
     r.field,
     destinations(r, zone),
+    positions(r, zone)
+      .map((p) => [p.place, p.qty, r.item.unit, p.marker, p.state].join(" "))
+      .join(" / "),
     r.moves
       .filter((e) => e.kind === "receive")
       .map((e) => [e.depot, e.qty, e.person].join(" "))
@@ -127,6 +138,7 @@ export function Report({
                 "Surplus isolé",
                 "Terrain",
                 "Sites réels",
+                "Répartition physique par repère",
                 "Réceptions",
                 "Repères / QR / plan / version / installation / VT",
               ],
@@ -156,9 +168,9 @@ export function Report({
                     "MITA",
                     "Mansouriah",
                     "À répartir",
-                    "Terrain",
-                    "Installé",
-                    "VT conforme",
+                    "Sur site",
+                    "dont installés",
+                    "dont VT conformes",
                     "Surplus isolé",
                   ].map((label, i) => (
                     <span key={label}>
@@ -185,18 +197,7 @@ export function Report({
                     </span>
                   ))}
                 </div>
-                {g.map((r) => (
-                  <button
-                    type="button"
-                    key={r.dm.id + r.idx}
-                    onClick={() => trace(r)}
-                  >
-                    {code(r.dm.number)} · L{r.item.excelRow || r.idx + 1} ·{" "}
-                    {r.item.qty} {u} → {zone(r.item.zone)} · MITA {r.stock[0]} /
-                    Mansouriah {r.stock[1]} · Terrain{" "}
-                    {destinations(r, zone) || "—"}
-                  </button>
-                ))}
+                <Positions rows={g} zone={zone} trace={trace} />
               </div>
             );
           }),
@@ -282,6 +283,33 @@ export function Targets({
     </div>
   );
 }
+function Positions({ rows, zone, trace }: View & { trace?: (r: Row) => void }) {
+  return (
+    <section className="op-positions" aria-label="Localisation des quantités">
+      {rows.flatMap((r) =>
+        positions(r, zone).map((p, i) => (
+          <button
+            type="button"
+            key={r.dm.id + ":" + r.idx + ":" + i}
+            disabled={!trace}
+            onClick={() => trace?.(r)}
+          >
+            <span>
+              {code(r.dm.number)} · L{r.item.excelRow || r.idx + 1}
+              <small>Prévu · {zone(r.item.zone)}</small>
+            </span>
+            <strong>
+              {p.qty} {r.item.unit}
+            </strong>
+            <b>{p.place}</b>
+            <span>{p.marker || "—"}</span>
+            <span>{p.state}</span>
+          </button>
+        )),
+      )}
+    </section>
+  );
+}
 export function Route({ r, zone }: { r: Row; zone: View["zone"] }) {
   const ms = marks(r),
     installed = ms.filter((m) => m.installed).length,
@@ -292,21 +320,17 @@ export function Route({ r, zone }: { r: Row; zone: View["zone"] }) {
     ["MITA", r.stock[0], "mita", r.free[0] + " libres"],
     ["Mansouriah", r.stock[1], "mansouriah", r.free[1] + " libres"],
     [
-      "Terrain",
-      round(r.field - installed),
-      "site",
-      destinations(r, zone) || "Prévu · " + zone(r.item.zone),
-    ],
-    [
       "Installation",
-      installed - done,
+      round(r.field - done),
       "site",
-      installed +
-        " installés · " +
+      round(r.field - installed) +
+        " à installer · " +
+        (installed - done) +
+        " en attente de VT conforme · " +
         ms.filter((m) => m.vt?.result === "Réserve").length +
         " réserve(s)",
     ],
-    ["VT conforme", done, "box", "Vérification technique"],
+    ["VT conforme", done, "vt", "Vérification technique"],
   ] as const;
   return (
     <>
@@ -315,7 +339,15 @@ export function Route({ r, zone }: { r: Row; zone: View["zone"] }) {
           <section key={s} className={n > 0 ? "here" : ""}>
             <strong>{s}</strong>
             <div className="eq-scene">
-              <Scene type={t} />
+              {t === "vt" ? (
+                <ClipboardCheck
+                  aria-label="VT"
+                  color={done ? "#007e69" : "#81e4d6"}
+                  strokeWidth={1.5}
+                />
+              ) : (
+                <Scene type={t} />
+              )}
               {i === 1 && /dachser/i.test(r.dm.origin) && <b>DACHSER</b>}
             </div>
             <em>
@@ -329,6 +361,7 @@ export function Route({ r, zone }: { r: Row; zone: View["zone"] }) {
         Positions actuelles · {r.item.qty} {r.item.unit} demandés · {r.received}{" "}
         reçus · {r.unassigned} à répartir · {r.surplus} en surplus hors stock
       </p>
+      <Positions rows={[r]} zone={zone} />
     </>
   );
 }
