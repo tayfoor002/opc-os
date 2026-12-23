@@ -15,6 +15,32 @@ new Function("exports", "require", ts.transpileModule(stockSource, {
   compilerOptions: {target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS}
 }).outputText)(stock, id=>id==="./dm"?dm:require(id));
 
+test("plan reservations lock availability until pickup and stay tied to their own marker",()=>{
+ const items=[{code:"DTR",name:"Signal + Cilleton",qty:5,unit:"u"}]
+ const events=[{kind:"receive",qty:3},{kind:"reserve",needId:"primary",ticket:"r1",marker:"S1",qty:1}]
+ const read=()=>dm.lines({items,events:events.map(e=>({...e,idx:0,zone:"Casa",depot:"MITA"}))})[0]
+ assert.deepEqual(read().free,[2,0])
+ assert.deepEqual(read().stock,[3,0])
+ assert.equal(read().item.name,"Signal + Œilleton")
+ events.push({kind:"field",ticket:"r1",qty:1,marker:"S1"})
+ assert.deepEqual(read().free,[2,0])
+ assert.deepEqual(read().stock,[2,0])
+ assert.equal(stock.assignable(read(),"Casa","S1"),1)
+ assert.equal(stock.assignable(read(),"Casa","S2"),0)
+ events.push({kind:"assign",marker:"S1"},{kind:"field",qty:1})
+ assert.equal(stock.assignable(read(),"Casa","S2"),1)
+})
+
+test("partial receipts reduce transit and surplus is never available",()=>{
+ const [r]=dm.lines({items:[{code:"D",name:"Signal",qty:10,unit:"u"}],events:[
+ {kind:"ship",qty:9},{kind:"receive",qty:6},{kind:"surplus",qty:2}
+ ].map(e=>({...e,idx:0,depot:"MITA"}))})
+ assert.equal(r.transit,3)
+ assert.equal(r.waiting,4)
+ assert.equal(r.surplus,2)
+ assert.deepEqual(r.free,[6,0])
+})
+
 test("shared QR and individually installed signals do not debit stock twice",()=>{
  const items=[{code:"DTR001",unit:"u",qty:70},{code:"DTR001",unit:"u",qty:2}]
  const events=[

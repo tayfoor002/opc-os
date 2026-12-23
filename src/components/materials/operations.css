@@ -1,0 +1,278 @@
+.op-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0 13px;
+}
+.dm-wrap :is(.op-tools, .op-report, .op-plans) button,
+.op-plans select,
+.op-plans input,
+.op-report input,
+.op-report select {
+  padding: 8px 12px;
+  border: 1px solid #c6d8e8;
+  background: white;
+  color: #153e66;
+  font: 600 12px/1.5 system-ui;
+  border-radius: 9px;
+  max-width: 100%;
+  cursor: pointer;
+  transition:
+    background 0.18s,
+    color 0.18s;
+}
+.dm-wrap
+  :is(.op-tools, .op-report, .op-plans)
+  button:is(:hover, [aria-pressed="true"]) {
+  background: #036895;
+  color: white;
+}
+.op-report {
+  background: #f1f7fc;
+  color: #153656;
+  padding: 12px;
+  border-radius: 16px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.op-report label {
+  display: grid;
+  gap: 6px;
+}
+.op-report .op-tools {
+  justify-content: space-between;
+}
+.op-scroll {
+  max-height: 230px;
+  overflow: auto;
+}
+.op-totals,
+.op-need {
+  border: 1px solid #d9e5f1;
+  padding: 10px;
+  background: #fff;
+  margin: 6px 0;
+  border-radius: 12px;
+}
+.op-totals > div {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.op-totals span {
+  border-radius: 8px;
+  background: #edf4fc;
+  padding: 6px;
+  font-size: 11px;
+}
+.op-totals span b {
+  display: block;
+  color: #00645c;
+  font-size: 14px;
+}
+.op-route {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 8px;
+  padding: 26px 10px 12px;
+  background: linear-gradient(115deg, #082443, #103e60 50%, #043c46);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.op-route section {
+  border-radius: 12px;
+  background: #ffffff0c;
+  color: #e6f3ff;
+  position: relative;
+  min-width: 0;
+  padding: 10px 7px;
+  font-size: 12px;
+}
+.op-route section.here {
+  background: linear-gradient(155deg, #e3fffc, #fff);
+  color: #083456;
+  box-shadow: 0 0 18px #00efc659;
+}
+.op-route .here:after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 7px);
+  top: -16px;
+  border-inline: 7px solid transparent;
+  border-top: 10px solid #4bffdf;
+  animation: op-bob 0.85s ease-in-out alternate infinite;
+}
+.op-route .here:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid #21dcb9;
+  border-radius: 12px;
+  animation: op-glow 1.5s ease-out infinite;
+}
+.op-route em {
+  font: bold 18px system-ui;
+  display: block;
+}
+.dm-dialog .op-route small {
+  color: inherit;
+  font-weight: 500;
+}
+.op-route .eq-scene {
+  height: 74px;
+}
+.op-route section:nth-child(2).here .eq-scene {
+  animation: eq-drive 1.2s ease-in-out alternate infinite;
+}
+.op-route .eq-scene b {
+  font-size: 9px;
+  left: 2%;
+}
+.op-plans {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: #081e35;
+  color: #e3f0ff;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 8px;
+  font-size: 13px;
+}
+.op-plans header {
+  margin: 0;
+}
+.op-plans header button {
+  margin-left: auto;
+}
+.op-plans header select {
+  max-width: min(360px, 55vw);
+}
+.op-body {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 12px;
+  min-height: 0;
+  flex: 1;
+}
+.op-body aside {
+  overflow: auto;
+  background: #f0f6fc;
+  color: #193654;
+  border-radius: 12px;
+  padding: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.op-body aside :is(input, select, button) {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+}
+.op-body aside input[type="color"] {
+  height: 40px;
+}
+.op-body aside summary {
+  font-weight: bold;
+  color: #065f90;
+  cursor: pointer;
+}
+.op-body main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.op-viewport {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  background: radial-gradient(#49627a 1px, transparent 1px) 0 0/18px 18px
+    #17314d;
+  border-radius: 12px;
+}
+.op-paper {
+  position: relative;
+  touch-action: none;
+  margin: auto;
+  user-select: none;
+}
+.pdf-sheet canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: white;
+}
+.pdf-sheet:empty:after {
+  content: "Chargement du plan…";
+  display: block;
+  padding: 30px;
+}
+.dm-wrap .op-plans button.op-pin {
+  position: absolute;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
+  border: 3px solid;
+  box-shadow: 0 1px 4px #112c46aa;
+}
+.op-pin span {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  background: #092949;
+  color: white;
+  border-radius: 5px;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.op-pin.picked,
+.op-pin:hover {
+  outline: 3px solid #ffa820;
+  z-index: 2;
+}
+.op-pin.picked span {
+  background: #ffb21d;
+  color: #102842;
+}
+@keyframes op-bob {
+  to {
+    transform: translateY(5px);
+  }
+}
+@keyframes op-glow {
+  to {
+    inset: -5px;
+    opacity: 0;
+  }
+}
+@media (max-width: 770px) {
+  .op-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) 36dvh;
+  }
+  .op-body main {
+    grid-row: 1;
+  }
+  .op-plans {
+    padding: 6px;
+  }
+  .op-body .op-tools {
+    gap: 4px;
+  }
+  .dm-wrap .op-body .op-tools button {
+    padding: 5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .op-route .here:after,
+  .op-route .here:before,
+  .op-route section:nth-child(2).here .eq-scene {
+    animation: none;
+  }
+}

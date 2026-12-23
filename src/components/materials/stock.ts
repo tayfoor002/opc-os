@@ -1,5 +1,25 @@
 import { key, round, lines } from "./dm";
 export type Row = ReturnType<typeof lines>[number];
+// Pickups on a plan are earmarked. Only anonymous field movements form a shared pool.
+export function assignable(r: Row, site: string, marker: string) {
+  const local = r.moves.filter((e) => e.zone === site);
+  const held = local.filter(
+    (e) => e.kind === "reserve" && e.needId === "primary",
+  );
+  const picked = held.filter((e) =>
+    local.some((f) => f.kind === "field" && f.ticket === e.ticket),
+  );
+  if (held.some((e) => e.marker === marker))
+    return picked.some((e) => e.marker === marker) ? 1 : 0;
+  return round(
+    local.reduce((n, e) => {
+      if (e.kind === "field" && !e.ticket) return n + Number(e.qty);
+      if (e.kind === "assign" && !picked.some((p) => p.marker === e.marker))
+        return n - 1;
+      return n;
+    }, 0),
+  );
+}
 export function byReference(rows: Row[]) {
   const groups = new Map<string, Row[]>();
   for (const row of rows) {

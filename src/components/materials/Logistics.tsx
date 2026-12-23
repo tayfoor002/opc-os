@@ -12,6 +12,9 @@ import {
   ChevronRight,
   X,
 } from "lucide-react";
+import { Codes, Report, Targets } from "./Operations";
+import { Plans } from "./Plans";
+import "./operations.css";
 import { createClient } from "@/lib/supabase/client";
 import { FollowUp, Qualify, openIssues, Badge } from "./FollowUp";
 import { readRequest } from "./readRequest";
@@ -70,6 +73,13 @@ const tabs = [
   "Inventaire existant",
 ];
 const labels = {
+  ship: "Expédition",
+  surplus: "Surplus isolé",
+  vt: "Vérification technique",
+  plan: "Plan PDF",
+  pin: "Position sur plan",
+  reserve: "Réservation",
+  need: "Besoin",
   identify: "Repères du plan",
   assign: "Repère affecté",
   install: "Pose confirmée",
@@ -98,6 +108,8 @@ export function Logistics() {
   const [list, setList] = useState<DM[]>([]);
   const [needs, setNeeds] = useState<Need[]>([]);
   const [failed, setFailed] = useState(false);
+  const [panel, panelSet] = useState(""),
+    [reservation, reserveCode] = useState("");
   const [article, setArticle] = useState("");
   const [focus, setFocus] = useState("");
   function trace(r: (typeof rows)[number]) {
@@ -122,7 +134,7 @@ export function Logistics() {
     [verified, V] = useState(false);
   const [move, M] = useState({
     idx: 0,
-    kind: "receive" as "receive" | "field" | "split",
+    kind: "receive" as "receive" | "field" | "split" | "ship" | "surplus",
     depot: depots[0],
     zone: "",
     qty: "",
@@ -216,6 +228,7 @@ export function Logistics() {
   }, []);
   const dm = list.find((d) => d.id === active);
   function open(id: string, idx = 0) {
+    reserveCode("");
     setArticle("");
     A(id);
     E("");
@@ -261,7 +274,7 @@ export function Logistics() {
   async function save() {
     const data = {
       ...form,
-      id: crypto.randomUUID(),
+      id: reservation || crypto.randomUUID(),
       project_id: project,
       number: history ? Number(history) : null,
       items: items.map((i) => ({
@@ -279,6 +292,7 @@ export function Logistics() {
       .single();
     if (res.error) throw res.error;
     setList((prev) => [res.data, ...prev].sort(orderDM));
+    reserveCode("");
     A(data.id);
     M({ ...move, depot: data.depot });
   }
@@ -378,13 +392,18 @@ export function Logistics() {
   }
   const view = { rows: shown, zone, open };
   const selected = sheets.find((s) => s.sheet === sheet);
-  const cur = dm && lines(dm)[move.idx];
+  const dmRows = dm ? lines(dm) : [];
+  const cur = dmRows[move.idx];
   const max = cur
     ? move.kind === "receive"
       ? cur.waiting
-      : move.kind === "split"
-        ? cur.unassigned
-        : cur.stock[depots.indexOf(move.depot)]
+      : move.kind === "ship"
+        ? round(cur.waiting - cur.transit)
+        : move.kind === "surplus"
+          ? Number.MAX_SAFE_INTEGER
+          : move.kind === "split"
+            ? cur.unassigned
+            : cur.free[depots.indexOf(move.depot)]
     : 0;
   const actual =
     move.zone ||
@@ -433,7 +452,7 @@ export function Logistics() {
       <button
         className="dm-row"
         key={r.dm.id + r.idx + detail}
-        onClick={() => open(r.dm.id)}
+        onClick={() => trace(r)}
       >
         <span>
           <b>{r.item.code}</b> · {r.item.name}
@@ -448,6 +467,62 @@ export function Logistics() {
   }
   return (
     <div className="dm-wrap">
+      <div className="op-tools">
+        <button
+          disabled={!project}
+          onClick={() => panelSet(panel === "codes" ? "" : "codes")}
+        >
+          № Codification · DM / PV / Documents
+        </button>
+        <button disabled={!project} onClick={() => panelSet("plans")}>
+          ⌖ Plans interactifs · PDF
+        </button>
+        <button
+          disabled={!rows.length}
+          onClick={() => panelSet(panel === "report" ? "" : "report")}
+        >
+          Rapport matériel
+        </button>
+      </div>
+      {panel === "codes" && (
+        <Codes
+          {...{ list, project, zones, zone, busy, run }}
+          onUseCode={(id, z) => {
+            open("new");
+            reserveCode(id);
+            S({ ...blank(), zone: z });
+            panelSet("");
+          }}
+        />
+      )}
+      {panel === "report" && (
+        <div className="dm-panel">
+          <Report
+            rows={shown}
+            zone={zone}
+            trace={trace}
+            title="Rapport de la sélection"
+          />
+        </div>
+      )}
+      {panel === "plans" && (
+        <Plans
+          {...{
+            list,
+            rows,
+            project,
+            zones,
+            zone,
+            append,
+            run,
+            busy,
+            trace,
+            alert,
+          }}
+          close={() => panelSet("")}
+        />
+      )}
+
       <header className="dm-hero">
         <div>
           <small>PDD　 /　 LOGISTIQUE CHANTIER</small>
@@ -503,6 +578,16 @@ export function Logistics() {
               Actualiser
             </button>
           </div>
+          {query.trim() && searched.length > 0 && (
+            <div className="dm-panel">
+              <Report
+                rows={searched}
+                zone={zone}
+                trace={trace}
+                title="Résultats · tous les sites"
+              />
+            </div>
+          )}
           <div className="dm-metrics">
             {metrics.map(({ name, n, icon: Icon, t }) => (
               <button
@@ -646,7 +731,21 @@ export function Logistics() {
                 <button
                   className="dm-row"
                   key={d.id}
-                  onClick={() => open(d.id)}
+                  onClick={() =>
+                    query.trim() &&
+                    searched.some(
+                      (r) =>
+                        r.dm === d && key(r.item.code).includes(key(query)),
+                    )
+                      ? trace(
+                          searched.find(
+                            (r) =>
+                              r.dm === d &&
+                              key(r.item.code).includes(key(query)),
+                          )!,
+                        )
+                      : open(d.id)
+                  }
                 >
                   <span>
                     <b>{code(d.number)}</b>
@@ -891,8 +990,16 @@ export function Logistics() {
                 <div className="dm-fields">
                   <label>
                     Numérotation
-                    <select value={history} onChange={(e) => H(e.target.value)}>
-                      <option value="">Automatique à la création</option>
+                    <select
+                      disabled={!!reservation}
+                      value={history}
+                      onChange={(e) => H(e.target.value)}
+                    >
+                      <option value="">
+                        {reservation
+                          ? "Code DM réservé"
+                          : "Automatique à la création"}
+                      </option>
                       {Array.from({ length: 8 }, (_, i) => i + 1)
                         .filter((n) => !list.some((d) => d.number === n))
                         .map((n) => (
@@ -1126,6 +1233,15 @@ export function Logistics() {
                   </p>
                 )}
                 <Milestones dm={dm} />
+                <details>
+                  <summary>Rapport de la demande</summary>
+                  <Report
+                    rows={lines(dm)}
+                    zone={zone}
+                    trace={trace}
+                    title={code(dm.number)}
+                  />
+                </details>
                 <FollowUp key={dm.id} {...{ dm, project, busy, append, run }} />
                 <div className="dm-table">
                   <table>
@@ -1308,11 +1424,29 @@ export function Logistics() {
                 </details>
                 <details>
                   <summary>Réception et affectation terrain</summary>
+                  <Targets
+                    rows={lines(dm)}
+                    zone={zone}
+                    choose={(r, kind, depot) =>
+                      M({
+                        ...move,
+                        idx: r.idx,
+                        kind,
+                        depot,
+                        zone: "",
+                        qty: "",
+                        reason: "",
+                      })
+                    }
+                  />
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
+                      const fields = new FormData(e.currentTarget);
                       void run(() =>
                         append(dm, {
+                          person: String(fields.get("person") || "").trim(),
+                          reason: String(fields.get("comment") || "").trim(),
                           kind: move.kind,
                           idx: move.idx,
                           depot: move.depot,
@@ -1344,7 +1478,8 @@ export function Logistics() {
                       >
                         {dm.items.map((i, j) => (
                           <option key={j} value={j}>
-                            {j + 1} · {i.code} · {i.name} · {zone(i.zone)}
+                            {j + 1} · {i.code} · {dmRows[j].item.name} ·{" "}
+                            {zone(i.zone)}
                           </option>
                         ))}
                       </select>
@@ -1365,7 +1500,11 @@ export function Logistics() {
                             M({
                               ...move,
                               kind: e.target.value as
-                                "receive" | "field" | "split",
+                                | "receive"
+                                | "field"
+                                | "split"
+                                | "ship"
+                                | "surplus",
                               qty: "",
                             })
                           }
@@ -1375,7 +1514,13 @@ export function Logistics() {
                               Répartir le stock déjà reçu
                             </option>
                           )}
+                          <option value="ship">Expédition confirmée</option>
                           <option value="receive">Réception au dépôt</option>
+                          {cur.waiting === 0 && (
+                            <option value="surplus">
+                              Surplus · hors stock
+                            </option>
+                          )}
                           <option value="field">Sortie vers le terrain</option>
                         </select>
                       </label>
@@ -1393,7 +1538,14 @@ export function Logistics() {
                         </select>
                       </label>
                       <label>
-                        Quantité · max {max} {cur.item.unit}
+                        Demandé {cur.item.qty} {cur.item.unit} · Reçu{" "}
+                        {cur.received} {cur.item.unit} · Reste {cur.waiting}{" "}
+                        {cur.item.unit}
+                        <strong style={{ display: "block", color: "#085985" }}>
+                          {move.kind === "surplus"
+                            ? "Excédent hors stock"
+                            : "Quantité · max " + max + " " + cur.item.unit}
+                        </strong>
                         <input
                           type="number"
                           required
@@ -1404,6 +1556,31 @@ export function Logistics() {
                           onChange={(e) => M({ ...move, qty: e.target.value })}
                         />
                       </label>
+                      {["receive", "ship", "surplus"].includes(move.kind) && (
+                        <div key={move.idx + move.kind + dm.revision}>
+                          <label>
+                            {move.kind === "ship"
+                              ? "Expédié par"
+                              : "Réceptionné par"}
+                            <input required name="person" />
+                          </label>
+                          <label>
+                            Commentaire{" "}
+                            {move.kind === "surplus" ? "obligatoire" : ""}
+                            <input
+                              name="comment"
+                              required={move.kind === "surplus"}
+                            />
+                          </label>
+                          {move.kind === "receive" && (
+                            <p>
+                              Réception partielle possible. Pour un surplus,
+                              réceptionnez d’abord le solde puis déclarez
+                              l’excédent hors stock.
+                            </p>
+                          )}
+                        </div>
+                      )}
                       {move.kind === "field" && (
                         <>
                           <label>
@@ -1453,8 +1630,8 @@ export function Logistics() {
                   {[...dm.events].reverse().map((e, i) => (
                     <p className="dm-event" data-kind={e.kind} key={i}>
                       <b>{labels[e.kind]}</b> {e.names?.join(", ")} {e.marker}{" "}
-                      {e.category} {e.unit} {e.ref}{" "}
-                      {e.sheet && "· feuille " + e.sheet}{" "}
+                      {e.person} {e.result} {e.part} {e.category} {e.unit}{" "}
+                      {e.ref} {e.sheet && "· feuille " + e.sheet}{" "}
                       {e.idx !== undefined && dm.items[e.idx].code} {e.qty}{" "}
                       {e.depot} {e.zone && " → " + zone(e.zone)} {e.reason}
                       <small>{new Date(e.at!).toLocaleString("fr-FR")}</small>

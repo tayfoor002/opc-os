@@ -27,6 +27,16 @@ export type Item = {
   palette: string;
 };
 export type EventDM = {
+  person?: string;
+  result?: string;
+  part?: string;
+  needId?: string;
+  page?: number;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  color?: string;
   names?: string[];
   marker?: string;
   qr?: string;
@@ -38,6 +48,13 @@ export type EventDM = {
   path?: string;
   unit?: string;
   kind:
+    | "ship"
+    | "surplus"
+    | "vt"
+    | "plan"
+    | "pin"
+    | "reserve"
+    | "need"
     | "identify"
     | "assign"
     | "install"
@@ -109,8 +126,44 @@ export function lines(dm: DM) {
       round(sum("receive", d) + sum("split", d) - sum("field", d)),
     );
     return {
-      item,
+      item: {
+        ...item,
+        name: item.name
+          ?.replace(/\bCilleton\b/gi, "Œilleton")
+          .replace(/(\+\s*)Oeillet\b/gi, "$1Œilleton"),
+      },
       idx,
+      transit: round(
+        moves.reduce(
+          (n, e) =>
+            Math.max(
+              0,
+              n +
+                (e.kind === "ship"
+                  ? Number(e.qty)
+                  : e.kind === "receive"
+                    ? -Number(e.qty)
+                    : 0),
+            ),
+          0,
+        ),
+      ),
+      surplus: sum("surplus"),
+      free: depots.map((d, j) =>
+        round(
+          stock[j] -
+            moves.reduce(
+              (n, e) =>
+                n +
+                (e.kind === "reserve" &&
+                e.depot === d &&
+                !moves.some((v) => v.kind === "field" && v.ticket === e.ticket)
+                  ? Number(e.qty)
+                  : 0),
+              0,
+            ),
+        ),
+      ),
       dm,
       stock,
       unassigned: round(sum("receive", "À répartir") - sum("split")),

@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { code, key, round, type DM, type EventDM } from "./dm";
-import { type Row, terrain } from "./stock";
-import { Scene } from "./Scenes";
+import { type Row, assignable } from "./stock";
+import { Report, Route, Stage } from "./Operations";
+
 import "./equipment-flow.css";
 
 export type TrackingProps = {
@@ -43,17 +44,19 @@ export function EquipmentFlow({
             (v) => v.kind === kind && v.zone === e.zone && v.marker === name,
           );
         const assigned = step("assign"),
-          installed = step("install");
-        const available = round(
-          terrain(r, e.zone!) -
-            moves.filter((v) => v.kind === "assign" && v.zone === e.zone)
-              .length,
-        );
+          installed = step("install"),
+          vt = [...moves]
+            .reverse()
+            .find(
+              (v) => v.kind === "vt" && v.zone === e.zone && v.marker === name,
+            );
+        const available = assignable(r, e.zone!, name);
         return {
           e,
           name,
           assigned,
           installed,
+          vt,
           available,
           text: key(
             [
@@ -74,26 +77,17 @@ export function EquipmentFlow({
   const save = (e: EventDM) => run(() => append(dm, { ...e, idx }));
   const quantity = (n: number) =>
     n.toLocaleString("fr-FR", { maximumFractionDigits: 6 }) + " " + item.unit;
-  const steps = [
-    ["Demandé", item.qty, "truck", dm.origin],
-    [
-      "En dépôt",
-      round(r.stock[0] + r.stock[1] + r.unassigned),
-      "mita",
-      "MITA " + r.stock[0] + " · Mansouriah " + r.stock[1],
-    ],
-    [
-      "Sur terrain",
-      r.field,
-      "site",
-      [...new Set(moves.filter((v) => v.kind === "field").map((v) => v.zone!))]
-        .map((z) => zone(z) + " · " + quantity(terrain(r, z)))
-        .join(" / ") || "Prévu · " + zone(item.zone),
-    ],
-    ["Posé", posed, "box", records.length + " repère(s) identifiés"],
-  ] as const;
   return (
     <div className="eq">
+      <Report
+        rows={rows}
+        zone={zone}
+        title="Synthèse DTR · toutes les demandes"
+        trace={(v) => {
+          select(id(v));
+          filter("");
+        }}
+      />
       <label>
         Demande · ligne · article · destination
         <select
@@ -119,31 +113,7 @@ export function EquipmentFlow({
         </div>
         <button onClick={() => open(dm.id, idx)}>Ouvrir la demande ↗</button>
       </div>
-      <div className="eq-route">
-        {steps.map(([title, n, type, description], i) => (
-          <section
-            key={title}
-            className={[1, r.received, r.field, posed][i] > 0 ? "live" : ""}
-          >
-            <strong>{title}</strong>
-            <div className="eq-scene">
-              <Scene type={type} />
-              {!i && /dachser/i.test(dm.origin) && <b>DACHSER</b>}
-            </div>
-            <em>{quantity(n)}</em>
-            <div>{description}</div>
-            {i === 0 && <strong>{quantity(r.waiting)} à recevoir</strong>}
-            {i === 1 && r.unassigned > 0 && (
-              <strong>{quantity(r.unassigned)} à répartir</strong>
-            )}
-            {i === 2 && (
-              <strong>
-                {quantity(round(r.field - posed))} sans pose confirmée
-              </strong>
-            )}
-          </section>
-        ))}
-      </div>
+      <Route r={r} zone={zone} />
       <div className="eq-bar">
         {[
           r.waiting,
@@ -265,7 +235,7 @@ export function EquipmentFlow({
                   Number(b.text.includes(key(query))) -
                   Number(a.text.includes(key(query))),
               )
-              .map(({ e, name, assigned, installed, available }) => (
+              .map(({ e, name, assigned, installed, vt, available }) => (
                 <div key={JSON.stringify([e.zone, name])}>
                   <div>
                     <b>{name}</b> · {zone(e.zone!)}
@@ -279,46 +249,32 @@ export function EquipmentFlow({
                   </div>
                   <div>
                     <strong>
-                      {installed
-                        ? "✓ Posé"
-                        : assigned
-                          ? "Sur terrain · à poser"
-                          : "Planifié"}
+                      {vt
+                        ? "VT · " + vt.result
+                        : installed
+                          ? "Installé · VT à faire"
+                          : assigned
+                            ? "Sur terrain · à poser"
+                            : "Planifié"}
                     </strong>
                     <small>
                       {new Date(
-                        (installed || assigned || e).at!,
+                        (vt || installed || assigned || e).at!,
                       ).toLocaleDateString("fr-FR")}
                     </small>
                   </div>
-                  {!installed &&
-                    (assigned || available >= 1 ? (
-                      <button
-                        disabled={busy}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              (assigned
-                                ? "Confirmer la pose de "
-                                : "Affecter une unité sortie à ") +
-                                name +
-                                " · " +
-                                zone(e.zone!) +
-                                " ?",
-                            )
-                          )
-                            void save({
-                              kind: assigned ? "install" : "assign",
-                              marker: name,
-                              zone: e.zone,
-                            });
-                        }}
-                      >
-                        {assigned ? "Confirmer la pose" : "Affecter 1 unité"}
-                      </button>
-                    ) : (
-                      <small>Sortie terrain requise sur ce site</small>
-                    ))}
+                  <Stage
+                    {...{
+                      busy,
+                      assigned,
+                      installed,
+                      vt,
+                      available,
+                      name,
+                      save,
+                    }}
+                    site={e.zone!}
+                  />
                 </div>
               ))}
           </div>
@@ -337,14 +293,20 @@ export function EquipmentFlow({
                   split: "Répartition",
                   identify: "Identification",
                   assign: "Affectation",
-                  install: "Pose",
+                  install: "Installation terrain",
+                  vt: "VT",
+                  ship: "Expédition",
+                  surplus: "Surplus isolé",
+                  pin: "Position",
+                  reserve: "Réservation",
+                  need: "Besoin",
                   photo: "Photo",
                   qualify: "Qualification",
                 } as Record<string, string>
               )[e.kind]
             }{" "}
             {e.depot} {e.zone && zone(e.zone)} {e.qty && quantity(e.qty)}{" "}
-            {e.marker} {e.names?.join(", ")} {e.reason}
+            {e.person} {e.result} {e.marker} {e.names?.join(", ")} {e.reason}
           </p>
         ))}
       </details>
