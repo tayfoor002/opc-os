@@ -1,3 +1,4 @@
+import { DepotFork } from "./Operations";
 import { EquipmentFlow, type TrackingProps } from "./EquipmentFlow";
 import { useState } from "react";
 import {
@@ -148,40 +149,51 @@ export function Flow({ rows, go }: { rows: Row[]; go: (i: number) => void }) {
   return (
     <section className="lg-flow">
       <button onClick={() => go(0)}>
-        <Scene type="truck" />
+        <Scene
+          type="truck"
+          active={rows.some((r) => r.transit > 0)}
+          dachser={
+            sources.length > 0 && sources.every((s) => /dachser/i.test(s))
+          }
+        />
         <strong>Enlèvement</strong>
         <small>
           {sources.length ? sources.join(" · ") : "DACHSER et autres sources"}
         </small>
       </button>
-      <div className="lg-track" />
-      <button onClick={() => go(2)}>
-        <div className="lg-duo">
-          {depots.map((name, i) => (
-            <span key={name}>
-              <Scene type={i ? "mansouriah" : "mita"} />
-              <b>{name}</b>
-              <small>
-                {units(rows)
-                  .map(
-                    (u) =>
-                      total(
-                        rows.filter((r) => r.item.unit === u),
-                        (r) => r.stock[i],
-                      ) +
-                      " " +
-                      u,
-                  )
-                  .join(" · ")}
-              </small>
-            </span>
-          ))}
-        </div>
-        <strong>Bases de stockage</strong>
-      </button>
-      <div className="lg-track" />
+      <DepotFork rows={rows} />
+      {depots.map((name, i) => (
+        <button
+          key={name}
+          className="lg-base"
+          style={{ gridArea: i ? "mansouriah" : "mita" }}
+          onClick={() => go(2)}
+        >
+          <Scene type={i ? "mansouriah" : "mita"} />
+          <span>
+            <strong>{name}</strong>
+            <small>
+              {units(rows)
+                .map(
+                  (u) =>
+                    total(
+                      rows.filter((r) => r.item.unit === u),
+                      (r) => r.stock[i],
+                    ) +
+                    " " +
+                    u,
+                )
+                .join(" · ") || "—"}
+            </small>
+          </span>
+        </button>
+      ))}
+      <DepotFork rows={rows} exit />
       <button onClick={() => go(3)}>
-        <Scene type="site" />
+        <Scene
+          type="site"
+          active={rows.some((r) => r.moves.some((e) => e.kind === "install"))}
+        />
         <strong>Terrain</strong>
         <small>
           {destinations.size

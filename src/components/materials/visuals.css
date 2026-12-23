@@ -72,95 +72,135 @@
 .lg-depot:hover .lg-scene {
   transform: translateY(-5px) scale(1.04);
 }
-.lg-duo {
+.lg-flow {
+  grid-template-areas: "pick fork mita join end" "pick fork mansouriah join end";
+  grid-template-rows: repeat(2, 1fr);
+  row-gap: 10px;
+}
+.lg-flow > button:first-child {
+  grid-area: pick;
+  align-content: center;
+}
+.lg-flow > button:last-child {
+  grid-area: end;
+  align-content: center;
+}
+.lg-flow .lg-base {
   display: flex;
-  justify-content: center;
-  width: 100%;
   align-items: center;
+  justify-content: center;
+  border: 1px solid #bfdaee;
+  background: #fff;
+  box-shadow: 0 3px 10px #2c668510;
+}
+.lg-flow .lg-base .lg-scene {
+  width: 44%;
+  height: 72px;
+}
+.lg-base span {
   min-width: 0;
-  height: 125px;
 }
-.lg-duo span {
-  width: 50%;
-  display: grid;
-  justify-items: center;
-  font-size: clamp(9px, 1.2vw, 14px);
-  color: #135780;
-  overflow-wrap: anywhere;
+.lg-base strong,
+.lg-base small {
+  display: block;
 }
-.lg-duo span + span {
-  border-left: 1px solid #bcd6e1;
-  color: #006f67;
+.lg-flow .op-fork path.used {
+  stroke: #0080c8;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 3 17;
+  animation-duration: 1.2s;
 }
-.lg-flow .lg-duo span .lg-scene {
-  width: 100%;
-  height: clamp(36px, 7vw, 75px);
+.lg-flow .op-join path.used {
+  stroke: #009885;
 }
-.lg-flow .lg-duo {
-  height: auto;
-  min-height: 125px;
+.lg-flow .op-fork path:not(.used) {
+  stroke: #a9c5da;
+  stroke-dasharray: 3 4;
 }
-@media (max-width: 760px) {
-  .lg-flow .lg-duo {
-    min-height: 85px;
-    flex-direction: column;
-  }
-  .lg-duo span {
-    width: 100%;
-  }
-  .lg-duo span + span {
-    border: 0;
-  }
+.lg-flow .op-fork svg {
+  inset: 0;
 }
-.lg-track {
-  height: 3px;
-  position: relative;
-  background: repeating-linear-gradient(
-    90deg,
-    #8fb7df 0 6px,
-    transparent 6px 11px
-  );
-  margin-bottom: 28px;
-}
-.lg-track:after {
-  content: "";
-  position: absolute;
-  right: 0;
-  top: -4px;
-  width: 10px;
-  height: 10px;
-  border: solid #3377c0;
-  border-width: 2px 2px 0 0;
-  transform: rotate(45deg);
-}
-.lg-track:before {
-  content: "";
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #067cd2;
-  box-shadow: 0 0 0 5px #008bd21c;
-  top: -4px;
-  animation: lg-move 3s ease-in-out infinite;
-}
-.lg-track:nth-of-type(2):before {
-  animation-delay: 1.5s;
-  background: #0ca18d;
-}
-@keyframes lg-move {
+@keyframes drive-truck {
   0% {
-    left: 0;
+    transform: translate(-16px, -5px);
     opacity: 0;
   }
   12%,
-  80% {
+  88% {
     opacity: 1;
   }
+  50% {
+    transform: translate(0, -1px);
+  }
   100% {
-    left: 95%;
+    transform: translate(21px, 5px);
     opacity: 0;
   }
+}
+@keyframes pass-road {
+  to {
+    stroke-dashoffset: 48;
+  }
+}
+@keyframes roll-wheel {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes signal-on {
+  0% {
+    opacity: 0;
+  }
+  20%,
+  70% {
+    opacity: 1;
+    filter: drop-shadow(0 0 5px #25ffd4);
+  }
+  100% {
+    opacity: 0.7;
+  }
+}
+@keyframes vt-draw {
+  0% {
+    stroke-dashoffset: 1;
+  }
+  35%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+.scene-active .lg-truck,
+.scene-truck:hover .lg-truck {
+  animation: drive-truck 3.8s linear infinite;
+}
+.scene-active .scene-road,
+.scene-truck:hover .scene-road {
+  animation: pass-road 0.9s linear infinite;
+}
+.scene-active .scene-wheel,
+.scene-truck:hover .scene-wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: roll-wheel 1s linear infinite;
+}
+.scene-check {
+  stroke-dasharray: 1;
+  animation: vt-draw 2.4s ease-out both;
+}
+@keyframes lamp-glow {
+  to {
+    filter: drop-shadow(0 0 6px #25ffd4);
+    opacity: 1;
+  }
+}
+.scene-site .scene-lamp {
+  animation:
+    signal-on 1.6s ease-out both,
+    lamp-glow 1.8s ease-in-out alternate infinite;
+}
+.scene-vt:hover .scene-check {
+  animation: vt-draw 1.8s ease-out infinite;
 }
 .lg-head,
 .lg-head h2,
@@ -395,8 +435,7 @@
   .lg-flow strong {
     font-size: 13px;
   }
-  .lg-flow .lg-scene,
-  .lg-duo {
+  .lg-flow .lg-scene {
     height: 90px;
   }
   .lg-flow small {
@@ -410,11 +449,17 @@
   }
 }
 @container (max-width:550px) {
-  .lg-flow .lg-scene,
-  .lg-duo {
+  .lg-flow .lg-scene {
     height: 68px;
   }
-  .lg-flow small {
+  .lg-flow .lg-base {
+    flex-direction: column;
+  }
+  .lg-flow .lg-base .lg-scene {
+    height: 46px;
+    width: 80%;
+  }
+  .lg-flow > button:not(.lg-base) small {
     display: none;
   }
   .lg-flow strong {
@@ -456,7 +501,17 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lg-track:before {
+  .lg-scene *,
+  .lg-scene:hover * {
     animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-scene * {
+    animation: none !important;
+  }
+  .lg-flow .op-fork path.used {
+    stroke-dasharray: none;
   }
 }

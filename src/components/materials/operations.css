@@ -188,10 +188,10 @@
     width: 100%;
     max-width: 105px;
   }
-  .op-fork {
+  .op-route .op-fork {
     container-type: size;
   }
-  .op-fork svg {
+  .op-route .op-fork svg {
     width: 100cqh;
     height: 100cqw;
     top: 50%;
@@ -241,9 +241,7 @@
 .op-route .eq-scene {
   height: 74px;
 }
-.op-route section:nth-child(2).here .eq-scene {
-  animation: eq-drive 1.2s ease-in-out alternate infinite;
-}
+
 .op-route .eq-scene b {
   font-size: 9px;
   left: 2%;
@@ -389,8 +387,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .op-route .here:after,
-  .op-route .here:before,
-  .op-route section:nth-child(2).here .eq-scene {
+  .op-route .here:before {
     animation: none;
   }
 }

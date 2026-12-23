@@ -9,7 +9,7 @@ import {
   positions,
   type Row,
 } from "./stock";
-import { ClipboardCheck } from "lucide-react";
+
 import { Scene } from "./Scenes";
 import type { TrackingProps } from "./EquipmentFlow";
 type View = { zone: (id: string) => string; rows: Row[] };
@@ -314,19 +314,27 @@ export function Positions({
     </section>
   );
 }
-function DepotFork({ r, exit = false }: { r: Row; exit?: boolean }) {
+export function DepotFork({
+  rows,
+  exit = false,
+}: {
+  rows: Row[];
+  exit?: boolean;
+}) {
   return (
     <div aria-hidden="true" className={exit ? "op-fork op-join" : "op-fork"}>
       <svg viewBox="0 0 40 100" preserveAspectRatio="none">
         {depots.map((depot, i) => {
-          const used = r.moves.some(
-            (e) =>
-              e.depot === depot &&
-              (exit
-                ? e.kind === "field"
-                : e.kind === "receive" ||
-                  e.kind === "split" ||
-                  e.kind === "ship"),
+          const used = rows.some((r) =>
+            r.moves.some(
+              (e) =>
+                e.depot === depot &&
+                (exit
+                  ? e.kind === "field"
+                  : e.kind === "receive" ||
+                    e.kind === "split" ||
+                    e.kind === "ship"),
+            ),
           );
           const y = i === 0 ? 25 : 75;
           return (
@@ -371,7 +379,7 @@ export function Route({ r, zone }: { r: Row; zone: View["zone"] }) {
   return (
     <>
       <div className="op-route">
-        {steps.map(([s, n, t, info], i) => (
+        {steps.map(([s, n, t, info]) => (
           <section
             key={s}
             style={{ gridArea: t }}
@@ -379,16 +387,11 @@ export function Route({ r, zone }: { r: Row; zone: View["zone"] }) {
           >
             <strong>{s}</strong>
             <div className="eq-scene">
-              {t === "vt" ? (
-                <ClipboardCheck
-                  aria-label="VT"
-                  color={done ? "#007e69" : "#81e4d6"}
-                  strokeWidth={1.5}
-                />
-              ) : (
-                <Scene type={t} />
-              )}
-              {i === 1 && /dachser/i.test(r.dm.origin) && <b>DACHSER</b>}
+              <Scene
+                type={t}
+                active={t === "site" ? installed > 0 : n > 0}
+                dachser={/dachser/i.test(r.dm.origin)}
+              />
             </div>
             <em>
               {n} {r.item.unit}
@@ -396,8 +399,8 @@ export function Route({ r, zone }: { r: Row; zone: View["zone"] }) {
             <small>{info}</small>
           </section>
         ))}
-        <DepotFork r={r} />
-        <DepotFork r={r} exit />
+        <DepotFork rows={[r]} />
+        <DepotFork rows={[r]} exit />
       </div>
       <p>
         Positions actuelles · {r.item.qty} {r.item.unit} demandés · {r.received}{" "}
