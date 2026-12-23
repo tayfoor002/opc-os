@@ -15,6 +15,16 @@ new Function("exports", "require", ts.transpileModule(stockSource, {
   compilerOptions: {target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS}
 }).outputText)(stock, id=>id==="./dm"?dm:require(id));
 
+test("global totals separate units, partial receipts, reservations and latest VT",()=>{
+ const rows=dm.lines({items:[{name:"Signal",code:"DTR1",qty:7,unit:"u"},{name:"Cable",code:"DTR2",qty:60,unit:"m"}],events:[
+ {kind:"ship",qty:6},{kind:"receive",qty:5},{kind:"reserve",qty:1,ticket:"A"},{kind:"field",qty:2},{kind:"install",marker:"S1"},{kind:"vt",marker:"S1",result:"Réserve"},{kind:"vt",marker:"S1",result:"Conforme"}
+ ].map(e=>({...e,zone:"Casa",idx:0,depot:"MITA"}))})
+ rows.push(...dm.lines({items:[{name:"Signal",code:"dtr1",qty:3,unit:"u"}],events:[]}))
+ const [pieces,metres]=stock.byUnit(rows).map(stock.balance)
+ assert.equal(metres.requested,60)
+ assert.deepEqual(pieces,{requested:10,received:5,waiting:5,transit:1,pending:4,mita:3,mansouriah:0,free:2,reserved:1,unsplit:0,site:2,remaining:1,installed:1,unchecked:0,passed:1,flagged:0,surplus:0})
+})
+
 test("three pieces across two sites and one depot are counted once after VT",()=>{
  const [r]=dm.lines({items:[{code:"DTR1",name:"Signal",qty:3,unit:"u"}],events:[
  {kind:"receive",depot:"MITA",qty:3},

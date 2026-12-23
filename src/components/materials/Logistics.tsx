@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { Codes, Report, Targets } from "./Operations";
+import { MaterialBalance } from "./MaterialBalance";
 import { Plans } from "./Plans";
 import "./operations.css";
 import { createClient } from "@/lib/supabase/client";
@@ -483,7 +484,18 @@ export function Logistics() {
         >
           Rapport matériel
         </button>
+        <button
+          disabled={!project}
+          aria-expanded={panel === "balance"}
+          aria-pressed={panel === "balance"}
+          onClick={() => panelSet(panel === "balance" ? "" : "balance")}
+        >
+          Σ Bilan global du matériel
+        </button>
       </div>
+      {panel === "balance" && (
+        <MaterialBalance {...{ rows, zone, trace, open, run, busy }} />
+      )}
       {panel === "codes" && (
         <Codes
           {...{ list, project, zones, zone, busy, run }}

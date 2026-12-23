@@ -283,7 +283,11 @@ export function Targets({
     </div>
   );
 }
-function Positions({ rows, zone, trace }: View & { trace?: (r: Row) => void }) {
+export function Positions({
+  rows,
+  zone,
+  trace,
+}: View & { trace?: (r: Row) => void }) {
   return (
     <section className="op-positions" aria-label="Localisation des quantités">
       {rows.flatMap((r) =>

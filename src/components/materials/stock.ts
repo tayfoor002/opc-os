@@ -1,5 +1,43 @@
 import { key, round, lines } from "./dm";
 export type Row = ReturnType<typeof lines>[number];
+export function balance(rows: Row[]) {
+  const sum = (fn: (r: Row) => number) => total(rows, fn);
+  const installed = sum(
+    (r) => r.moves.filter((e) => e.kind === "install").length,
+  );
+  const checks = rows.flatMap((r) => {
+    const latest = new Map<string, string>();
+    for (const e of r.moves)
+      if (e.kind === "vt")
+        latest.set(JSON.stringify([e.zone, e.marker]), e.result!);
+    return [...latest.values()];
+  });
+  const free = sum((r) => r.free[0] + r.free[1]),
+    mita = sum((r) => r.stock[0]),
+    mansouriah = sum((r) => r.stock[1]);
+  const waiting = sum((r) => r.waiting),
+    transit = sum((r) => r.transit),
+    site = sum((r) => r.field);
+  return {
+    requested: sum((r) => r.item.qty),
+    received: sum((r) => r.received),
+    waiting,
+    transit,
+    pending: round(waiting - transit),
+    mita,
+    mansouriah,
+    free,
+    reserved: round(mita + mansouriah - free),
+    unsplit: sum((r) => r.unassigned),
+    site,
+    remaining: round(site - installed),
+    installed,
+    unchecked: installed - checks.length,
+    passed: checks.filter((v) => v === "Conforme").length,
+    flagged: checks.filter((v) => v === "Réserve").length,
+    surplus: sum((r) => r.surplus),
+  };
+}
 export function positions(r: Row, zone: (id: string) => string) {
   const result: {
     place: string;

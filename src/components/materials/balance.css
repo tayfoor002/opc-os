@@ -1,0 +1,135 @@
+.mb-global {
+  border: 1px solid #cedfea;
+  border-radius: 18px;
+  padding: 18px;
+  background: #f5f9fc;
+  color: #18385a;
+  font: 13px/1.45 system-ui;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.mb-top,
+.mb-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mb-top {
+  background: linear-gradient(115deg, #102e55, #056563);
+  color: white;
+  padding: 18px;
+  border-radius: 13px;
+}
+.mb-global h2 {
+  font-size: 22px;
+  font-weight: 750;
+  color: inherit;
+}
+.mb-global p {
+  margin: 7px 0;
+}
+.mb-global :is(button, input, select) {
+  background: white;
+  color: #114267;
+  font-weight: 600;
+  border: 1px solid #bdd5e1;
+  border-radius: 9px;
+  padding: 9px 12px;
+  max-width: 100%;
+  cursor: pointer;
+}
+.mb-global input {
+  flex: 1 1 260px;
+  cursor: text;
+}
+.mb-global button:hover {
+  background: #d9f7f2;
+  color: #095450;
+}
+.mb-tools {
+  margin-top: 16px;
+}
+.mb-unit {
+  margin: 12px 0;
+}
+.mb-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 5px;
+  margin: 8px 0;
+}
+.mb-numbers span {
+  background: #e4eff8;
+  padding: 8px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+.mb-numbers strong {
+  display: block;
+  font-size: 17px;
+}
+.mb-numbers span:nth-child(2),
+.mb-numbers span:nth-last-child(3) {
+  color: #066053;
+  background: #d5f6ed;
+}
+.mb-numbers span[data-alert="true"] {
+  background: #ffedcb;
+  color: #914710;
+}
+.mb-list {
+  max-height: 70dvh;
+  overflow: auto;
+}
+.mb-global details {
+  background: white;
+  border: 1px solid #dce8f0;
+  border-radius: 12px;
+  margin: 6px 0;
+  padding: 12px;
+}
+.mb-global summary {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  grid-template-columns: 2fr repeat(4, 1fr);
+  cursor: pointer;
+}
+.mb-global summary span:first-child:before {
+  content: "▸ ";
+  color: #008a83;
+}
+.mb-global details[open] summary span:first-child:before {
+  content: "▾ ";
+}
+.mb-global summary b {
+  color: #046361;
+}
+.mb-global summary small,
+.mb-global progress {
+  display: block;
+  width: 100%;
+  font-size: 12px;
+  accent-color: #00a285;
+}
+.mb-global details[open] {
+  border-color: #1bb1a8;
+}
+.mb-global article {
+  border-top: 1px solid #dce8f0;
+  margin-top: 10px;
+  padding: 12px 0;
+}
+@media (max-width: 760px) {
+  .mb-global summary {
+    grid-template-columns: 1fr 1fr;
+  }
+  .mb-global summary span:first-child {
+    grid-column: 1/-1;
+  }
+  .mb-global {
+    padding: 9px;
+  }
+}
