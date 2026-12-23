@@ -1641,9 +1641,16 @@ export function Logistics() {
                 <div className="lg-timeline">
                   {[...dm.events].reverse().map((e, i) => (
                     <p className="dm-event" data-kind={e.kind} key={i}>
-                      <b>{labels[e.kind]}</b> {e.names?.join(", ")} {e.marker}{" "}
-                      {e.person} {e.result} {e.part} {e.category} {e.unit}{" "}
-                      {e.ref} {e.sheet && "· feuille " + e.sheet}{" "}
+                      <b>
+                        {e.removed
+                          ? "Point retiré du plan"
+                          : e.paletteAction
+                            ? "Couleur du code"
+                            : labels[e.kind]}
+                      </b>{" "}
+                      {e.names?.join(", ")} {e.marker} {e.person} {e.result}{" "}
+                      {e.part} {e.category} {e.unit} {e.ref}{" "}
+                      {e.sheet && "· feuille " + e.sheet}{" "}
                       {e.idx !== undefined && dm.items[e.idx].code} {e.qty}{" "}
                       {e.depot} {e.zone && " → " + zone(e.zone)} {e.reason}
                       <small>{new Date(e.at!).toLocaleString("fr-FR")}</small>

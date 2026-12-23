@@ -15,6 +15,38 @@ new Function("exports", "require", ts.transpileModule(stockSource, {
   compilerOptions: {target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS}
 }).outputText)(stock, id=>id==="./dm"?dm:require(id));
 
+const mapTools={}
+new Function("exports","require",ts.transpileModule(fs.readFileSync(require.resolve("../src/components/materials/planMap.ts"),"utf8"),{
+ compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}
+}).outputText)(mapTools,id=>id==="./dm"?dm:require(id))
+test("plan edits preserve marker history and separate code colors from coordinates",()=>{
+ const original={kind:"identify",path:"A",marker:"S1",zone:"Casa",color:"#00ff00",x:25,y:40}
+ const row={item:{code:"dtr1"},moves:[original]}
+ const read=()=>mapTools.currentPin(row,"A","Casa","S1")
+ row.moves.push({...original,kind:"pin",x:36})
+ row.moves.push({...original,kind:"pin",color:"#456789",paletteAction:"apply"})
+ assert.equal(read().x,36)
+ assert.equal(mapTools.palette([row],"A").get("DTR1"),"#456789")
+ assert.equal(mapTools.palette([row],"B").size,0)
+ row.moves.push({...original,kind:"pin",paletteAction:"clear"})
+ assert.equal(mapTools.palette([row],"A").size,0)
+ assert.equal(read().color,original.color)
+ row.moves.push({...original,kind:"pin",removed:true})
+ assert.equal(read(),undefined)
+ row.moves.push({...original,kind:"pin",path:"B"})
+ assert.equal(read(),undefined)
+ row.moves.push({...original,kind:"pin",x:56})
+ assert.equal(read().x,56)
+})
+test("HD zoom renders the visible PDF crop within a bounded pixel budget",()=>{
+ const crop=mapTools.visibleArea(24000,17500,4500,5200,1200,800,2)
+ assert.deepEqual(crop,{x:4404,y:5104,w:1392,h:992,scale:2})
+ const edge=mapTools.visibleArea(24000,17500,18000,15000,6000,2500,3)
+ assert.equal(edge.x+edge.w,24000)
+ assert.equal(edge.y+edge.h,17500)
+ assert.ok(edge.w*edge.h*edge.scale**2<=16000001)
+})
+
 test("global totals separate units, partial receipts, reservations and latest VT",()=>{
  const rows=dm.lines({items:[{name:"Signal",code:"DTR1",qty:7,unit:"u"},{name:"Cable",code:"DTR2",qty:60,unit:"m"}],events:[
  {kind:"ship",qty:6},{kind:"receive",qty:5},{kind:"reserve",qty:1,ticket:"A"},{kind:"field",qty:2},{kind:"install",marker:"S1"},{kind:"vt",marker:"S1",result:"Réserve"},{kind:"vt",marker:"S1",result:"Conforme"}

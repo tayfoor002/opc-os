@@ -27,6 +27,9 @@ export type Item = {
   palette: string;
 };
 export type EventDM = {
+  removed?: boolean;
+  paletteAction?: "apply" | "clear";
+  note?: string;
   person?: string;
   result?: string;
   part?: string;

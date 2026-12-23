@@ -303,6 +303,7 @@
   flex-direction: column;
 }
 .op-viewport {
+  overflow-anchor: none;
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -316,11 +317,62 @@
   margin: auto;
   user-select: none;
 }
+.pdf-sheet {
+  position: relative;
+  pointer-events: none;
+  overflow: hidden;
+}
 .pdf-sheet canvas {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
   background: white;
+}
+.pdf-sheet canvas:first-child {
+  position: absolute;
+  inset: 0;
+}
+.op-plans aside i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.op-plans .map-editor {
+  margin-top: 10px;
+  padding: 10px;
+  background: white;
+  border-radius: 10px;
+}
+.op-plans .map-photo img {
+  display: block;
+  object-fit: contain;
+  width: 100%;
+  max-height: 185px;
+}
+.dm-wrap .op-plans .map-photo button.map-enlarged {
+  position: fixed;
+  inset: 0;
+  background: #061b32f5;
+  color: white;
+  z-index: 20;
+  margin: 0;
+}
+.map-photo .map-enlarged img {
+  height: 86dvh;
+  max-height: 86dvh;
+}
+.map-error {
+  position: absolute;
+  z-index: 1;
+  background: white;
+  color: #842c20;
+}
+.dm-wrap .op-plans button.op-pin.map-area {
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
 }
 .pdf-sheet:empty:after {
   content: "Chargement du plan…";

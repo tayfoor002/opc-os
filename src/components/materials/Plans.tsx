@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { currentPin, palette, visibleArea } from "./planMap";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { createClient } from "@/lib/supabase/client";
 import { code, key, round, depots, type DM, type EventDM } from "./dm";
@@ -68,19 +69,90 @@ function Sheet({
       const view = p.getViewport({ scale: 1 }),
         viewport = p.getViewport({
           scale: Math.min(
-            4600 / Math.max(view.width, view.height),
-            Math.sqrt(11000000 / (view.width * view.height)),
+            2400 / Math.max(view.width, view.height),
+            Math.sqrt(3500000 / (view.width * view.height)),
           ),
         });
       const canvas = document.createElement("canvas");
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
       const job = p.render({ canvas, viewport });
       dispose = () => job.cancel();
       await job.promise;
       if (!stopped) {
         node.replaceChildren(canvas);
-        p.cleanup();
+        node.style.aspectRatio = view.width + " / " + view.height;
+        const scroller = node.closest<HTMLElement>(".op-viewport")!;
+        let timer: number, task: ReturnType<typeof p.render> | undefined;
+        let generation = 0;
+        const update = () => {
+          clearTimeout(timer);
+          const id = ++generation;
+          task?.cancel();
+          timer = window.setTimeout(async () => {
+            const sheet = node.getBoundingClientRect(),
+              area = scroller.getBoundingClientRect();
+            const clip = visibleArea(
+              sheet.width,
+              sheet.height,
+              area.left - sheet.left,
+              area.top - sheet.top,
+              scroller.clientWidth,
+              scroller.clientHeight,
+              window.devicePixelRatio,
+            );
+            if (!clip || stopped) return;
+            const { x, y, w, h, scale } = clip;
+            const tile = document.createElement("canvas");
+            tile.width = Math.ceil(w * scale);
+            tile.height = Math.ceil(h * scale);
+            // Percentages keep the previous tile aligned during a zoom until the new one is ready.
+            Object.assign(tile.style, {
+              position: "absolute",
+              left: (100 * x) / sheet.width + "%",
+              top: (100 * y) / sheet.height + "%",
+              width: (100 * w) / sheet.width + "%",
+              height: (100 * h) / sheet.height + "%",
+            });
+            try {
+              const detail = p.getViewport({
+                scale: (sheet.width / view.width) * scale,
+              });
+              task = p.render({
+                canvas: tile,
+                viewport: detail,
+                transform: [
+                  tile.width / (w * scale),
+                  0,
+                  0,
+                  tile.height / (h * scale),
+                  (-x * tile.width) / w,
+                  (-y * tile.height) / h,
+                ],
+              });
+              await task.promise;
+              if (!stopped && generation === id)
+                node.replaceChildren(canvas, tile);
+            } catch (err) {
+              if (!stopped && generation === id)
+                E("Détail HD indisponible · " + (err as Error).message);
+            }
+          }, 70);
+        };
+        const observer = new ResizeObserver(update);
+        observer.observe(node);
+        observer.observe(scroller);
+        scroller.addEventListener("scroll", update, { passive: true });
+        window.addEventListener("resize", update);
+        update();
+        dispose = () => {
+          observer.disconnect();
+          scroller.removeEventListener("scroll", update);
+          window.removeEventListener("resize", update);
+          clearTimeout(timer);
+          task?.cancel();
+          p.cleanup();
+        };
       }
     })().catch((e) => {
       if (!stopped) E(e.message);
@@ -92,7 +164,11 @@ function Sheet({
   }, [doc, page]);
   return (
     <>
-      {error && <p>{error}</p>}
+      {error && (
+        <p role="alert" className="map-error">
+          {error}
+        </p>
+      )}
       <div className="pdf-sheet" ref={surface} />
     </>
   );
@@ -122,6 +198,9 @@ export function Plans({
     [zoom, U] = useState(100),
     [mode, M] = useState("Déplacer"),
     [color, C] = useState("#00aaa2"),
+    [editing, Edit] = useState(false),
+    [only, Only] = useState(""),
+    [showNames, Names] = useState(true),
     [box, B] = useState<Box>(),
     [selected, S] = useState(""),
     [article, A] = useState(""),
@@ -135,6 +214,9 @@ export function Plans({
   const available = plans.filter((p) => p.zone === site),
     plan = available.find((p) => p.path === file) || available[0];
   const reset = () => {
+    Edit(false);
+    Only("");
+    M("Déplacer");
     B(undefined);
     S("");
     A("");
@@ -147,16 +229,14 @@ export function Plans({
         r,
         m,
         id: JSON.stringify([uid(r), m.name]),
-        pin: r.moves.findLast(
-          (e) =>
-            e.path === plan?.path &&
-            e.zone === site &&
-            e.marker === m.name &&
-            ["pin", "identify"].includes(e.kind),
-        ),
+        pin: currentPin(r, plan?.path, site, m.name),
       })),
   );
   const target = all.find((v) => v.id === selected);
+  const colors = palette(rows, plan?.path);
+  const pins = all.filter((v) => v.pin);
+  const refs = [...new Set(pins.map((v) => key(v.r.item.code)))];
+  const visible = pins.filter((v) => !only || key(v.r.item.code) === only);
   const matches = rows
     .filter((r) =>
       key(
@@ -170,7 +250,80 @@ export function Plans({
     );
   const row = matches.find((r) => uid(r) === article) || matches[0];
   const view = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+  } | null>(null);
+  function zoomTo(value: number) {
+    const v = view.current,
+      sheet = v?.querySelector(".op-paper");
+    if (v && sheet && value !== zoom) {
+      const bounds = v.getBoundingClientRect(),
+        rect = sheet.getBoundingClientRect();
+      const pin = sheet.querySelector(".picked")?.getBoundingClientRect();
+      const centerX = pin
+        ? pin.left + pin.width / 2
+        : bounds.left + v.clientWidth / 2;
+      const centerY = pin
+        ? pin.top + pin.height / 2
+        : bounds.top + v.clientHeight / 2;
+      anchor.current = {
+        x: (centerX - rect.left) / rect.width,
+        y: (centerY - rect.top) / rect.height,
+        dx: centerX,
+        dy: centerY,
+      };
+    }
+    U(value);
+  }
+  useLayoutEffect(() => {
+    const v = view.current,
+      rect = v?.querySelector(".op-paper")?.getBoundingClientRect(),
+      a = anchor.current;
+    if (v && rect && a)
+      v.scrollBy(
+        rect.left + a.x * rect.width - a.dx,
+        rect.top + a.y * rect.height - a.dy,
+      );
+    anchor.current = null;
+  }, [zoom]);
+  useLayoutEffect(() => {
+    if (selected)
+      view.current
+        ?.querySelector(".picked")
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selected, page]);
   const save = (d: DM, e: EventDM) => run(() => append(d, e));
+  function changePoint(extra: Partial<EventDM>) {
+    if (!target?.pin || !plan) return;
+    const { x, y, w, h, color, note } = target.pin;
+    void run(async () => {
+      await append(target.r.dm, {
+        kind: "pin",
+        marker: target.m.name,
+        idx: target.r.idx,
+        zone: site,
+        path: plan.path,
+        page,
+        x,
+        y,
+        w,
+        h,
+        color,
+        note,
+        ...extra,
+      });
+      if (extra.removed) {
+        S("");
+        Only("");
+      }
+      Edit(false);
+      B(undefined);
+      M("Déplacer");
+    });
+  }
   return (
     <section className="op-plans" role="dialog" aria-label="Plans techniques">
       <header className="op-tools">
@@ -277,15 +430,175 @@ export function Plans({
                 Choisissez « Point » puis cliquez sur le plan, ou tracez une «
                 Surface ». Cliquez sur un repère pour le consulter.
               </p>
-              <label>
-                Couleur{" "}
-                <input
-                  type="color"
-                  value={color}
-                  onChange={(e) => C(e.target.value)}
-                />
-              </label>
-              {box && (
+              <div className="map-legend">
+                <label>
+                  Filtrer par code
+                  <select
+                    value={only}
+                    onChange={(e) => {
+                      reset();
+                      Only(e.target.value);
+                    }}
+                  >
+                    <option value="">
+                      Tous les codes · {pins.length} repère
+                      {pins.length === 1 ? "" : "s"}
+                    </option>
+                    {refs.map((ref) => (
+                      <option key={ref}>{ref}</option>
+                    ))}
+                  </select>
+                </label>
+                {[...colors].map(([ref, c]) => (
+                  <button
+                    key={ref}
+                    onClick={() => {
+                      reset();
+                      Only(only === ref ? "" : ref);
+                    }}
+                  >
+                    <i style={{ background: c }} />
+                    {ref}
+                  </button>
+                ))}
+                <button onClick={() => Names(!showNames)}>
+                  {showNames ? "Masquer" : "Afficher"} les noms
+                </button>
+              </div>
+              {!target && (
+                <label>
+                  Couleur du nouveau repère{" "}
+                  <input
+                    type="color"
+                    value={color}
+                    onChange={(e) => C(e.target.value)}
+                  />
+                </label>
+              )}
+              {target?.pin && (
+                <div className="map-editor">
+                  <button onClick={reset}>← Tous les repères</button>
+                  <h3>
+                    {target.m.name} · {target.r.item.code}
+                  </h3>
+                  <Pictures
+                    key={target.id}
+                    {...{ project, busy, run, append, rows }}
+                    r={target.r}
+                    name={target.m.name}
+                    site={site}
+                  />
+                  <details key={target.id + target.r.dm.revision}>
+                    <summary>Modifier le point et sa couleur</summary>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const data = new FormData(e.currentTarget);
+                        changePoint({
+                          color: String(
+                            data.get("color") || target.pin?.color || "#00aaa2",
+                          ),
+                          note: String(data.get("note") || ""),
+                        });
+                      }}
+                    >
+                      <label>
+                        Couleur individuelle
+                        <input
+                          type="color"
+                          name="color"
+                          disabled={colors.has(key(target.r.item.code))}
+                          defaultValue={target.pin.color || "#00aaa2"}
+                        />
+                      </label>
+                      <label>
+                        Annotation
+                        <input
+                          name="note"
+                          maxLength={400}
+                          defaultValue={target.pin.note}
+                        />
+                      </label>
+                      <button disabled={busy}>Enregistrer le point</button>
+                    </form>
+                    <label>
+                      Couleur du code sur ce plan
+                      <input
+                        type="color"
+                        value={color}
+                        onChange={(e) => C(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        changePoint({ paletteAction: "apply", color })
+                      }
+                    >
+                      Appliquer à tous les {target.r.item.code}
+                    </button>
+                    {colors.has(key(target.r.item.code)) && (
+                      <button
+                        disabled={busy}
+                        onClick={() => changePoint({ paletteAction: "clear" })}
+                      >
+                        Rétablir les couleurs individuelles
+                      </button>
+                    )}
+                  </details>
+                  {target.pin.note && <p>{target.pin.note}</p>}
+                  {editing ? (
+                    <>
+                      <p>
+                        Cliquez pour repositionner le point ou dessinez une
+                        surface.
+                      </p>
+                      <button
+                        disabled={busy || !box}
+                        onClick={() => box && changePoint(box)}
+                      >
+                        Confirmer la position
+                      </button>
+                      <button
+                        onClick={() => {
+                          Edit(false);
+                          B(undefined);
+                          M("Déplacer");
+                        }}
+                      >
+                        Annuler
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => {
+                          Edit(true);
+                          M(target.pin?.w ? "Surface" : "Point");
+                        }}
+                      >
+                        Déplacer / redessiner
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={() => {
+                          if (
+                            confirm(
+                              "Retirer " +
+                                target.m.name +
+                                " de ce plan ? L’équipement, ses photos et son historique seront conservés.",
+                            )
+                          )
+                            changePoint({ removed: true });
+                        }}
+                      >
+                        Supprimer du plan
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+              {box && !editing && (
                 <>
                   <h3>Équipement à positionner</h3>
                   <select
@@ -305,6 +618,7 @@ export function Plans({
                             marker: v.m.name,
                           });
                           B(undefined);
+                          Only("");
                           S(v.id);
                         });
                     }}
@@ -356,6 +670,7 @@ export function Plans({
                             ...box,
                           });
                           B(undefined);
+                          Only("");
                           S(JSON.stringify([uid(row), name]));
                           M("Déplacer");
                         });
@@ -393,19 +708,24 @@ export function Plans({
               )}
               {!target &&
                 !box &&
-                all
-                  .filter((v) => v.pin)
-                  .map((v) => (
-                    <button
-                      key={v.id}
-                      onClick={() => {
-                        S(v.id);
-                        P(v.pin!.page!);
+                visible.map((v) => (
+                  <button
+                    key={v.id}
+                    onClick={() => {
+                      S(v.id);
+                      P(v.pin!.page!);
+                    }}
+                  >
+                    <i
+                      style={{
+                        background:
+                          colors.get(key(v.r.item.code)) || v.pin?.color,
                       }}
-                    >
-                      {v.m.name} · {v.m.status} · p. {v.pin?.page}
-                    </button>
-                  ))}
+                    />
+                    {v.m.name} · {v.r.item.code} · {v.m.status} · p.{" "}
+                    {v.pin?.page}
+                  </button>
+                ))}
             </>
           )}
         </aside>
@@ -435,9 +755,23 @@ export function Plans({
             >
               ›
             </button>
-            <button onClick={() => U(Math.max(50, zoom - 25))}>−</button>
-            <button onClick={() => U(100)}>{zoom}%</button>
-            <button onClick={() => U(Math.min(500, zoom + 25))}>＋</button>
+            <button
+              onClick={() =>
+                zoomTo(Math.max(50, zoom - (zoom > 200 ? 100 : 25)))
+              }
+            >
+              −
+            </button>
+            <button title="Revenir à 100 %" onClick={() => zoomTo(100)}>
+              {zoom}%
+            </button>
+            <button
+              onClick={() =>
+                zoomTo(Math.min(1600, zoom + (zoom >= 200 ? 100 : 25)))
+              }
+            >
+              ＋
+            </button>
           </div>
           <div className="op-viewport" ref={view}>
             {!plan ? (
@@ -490,7 +824,7 @@ export function Plans({
                       mode === "Point"
                         ? y
                         : norm((e.clientY - rect.top) / rect.height);
-                  S("");
+                  if (!editing) S("");
                   B({
                     x: Math.min(x, a),
                     y: Math.min(y, b),
@@ -501,14 +835,25 @@ export function Plans({
               >
                 <Sheet path={plan.path!} page={page} onPages={N} />
                 {[
-                  ...all
+                  ...visible
                     .filter((v) => v.pin?.page === page)
-                    .map((v) => ({ id: v.id, name: v.m.name, p: v.pin! })),
+                    .map((v) => ({
+                      id: v.id,
+                      name: v.m.name,
+                      p: {
+                        ...v.pin!,
+                        color: colors.get(key(v.r.item.code)) || v.pin!.color,
+                      },
+                    })),
                   ...(box ? [{ id: "", name: "+", p: { ...box, color } }] : []),
                 ].map(({ id, name, p }) => (
                   <button
                     key={id}
-                    className={"op-pin " + (id === selected ? "picked" : "")}
+                    className={
+                      "op-pin " +
+                      (id === selected ? "picked " : "") +
+                      (p.w && p.h ? "map-area" : "")
+                    }
                     title={name}
                     style={{
                       left: p.x + "%",
@@ -525,12 +870,14 @@ export function Plans({
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => {
                       if (id) {
+                        Edit(false);
                         S(id);
+                        M("Déplacer");
                         B(undefined);
                       }
                     }}
                   >
-                    <span>{name}</span>
+                    {(showNames || id === selected) && <span>{name}</span>}
                   </button>
                 ))}
               </div>
@@ -538,6 +885,138 @@ export function Plans({
           </div>
         </main>
       </div>
+    </section>
+  );
+}
+
+function Pictures({
+  project,
+  rows,
+  r,
+  name,
+  site,
+  append,
+  run,
+  busy,
+}: Pick<Props, "project" | "rows" | "append" | "run" | "busy"> & {
+  r: Row;
+  name: string;
+  site: string;
+}) {
+  const gallery = r.moves
+    .filter(
+      (e) =>
+        e.kind === "attachment" &&
+        e.marker === name &&
+        e.zone === site &&
+        e.path &&
+        e.category === "Photo réception",
+    )
+    .reverse();
+  const fallback = rows
+    .filter((v) => key(v.item.code) === key(r.item.code))
+    .flatMap((v) => v.moves.filter((e) => e.kind === "photo" && e.url))
+    .sort((a, b) => (b.at || "").localeCompare(a.at || ""))[0]?.url;
+  const [chosen, select] = useState(""),
+    [large, enlarge] = useState(false);
+  const current = gallery.find((e) => e.path === chosen) || gallery[0];
+  const [preview, setPreview] = useState<{ path: string; url?: string }>();
+  const src = current
+    ? preview?.path === current.path
+      ? preview?.url
+      : undefined
+    : fallback;
+  useEffect(() => {
+    const path = current?.path;
+    if (!path) return;
+    let active = true,
+      url = "";
+    void store()
+      .download(path)
+      .then(({ data }) => {
+        if (!active) return;
+        if (data) url = URL.createObjectURL(data);
+        setPreview({ path, url });
+      });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [current?.path]);
+  return (
+    <section className="map-photo">
+      {src ? (
+        <button
+          type="button"
+          className={large ? "map-enlarged" : ""}
+          onClick={() => enlarge(!large)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt={name + " · " + r.item.name} />
+          {current
+            ? "Photo du repère"
+            : "Photo du catalogue · " + r.item.code}{" "}
+          · {large ? "Fermer" : "Agrandir"}
+        </button>
+      ) : current ? (
+        <p>
+          {preview?.path === current.path
+            ? "Photo indisponible"
+            : "Chargement…"}
+        </p>
+      ) : null}
+      {gallery.length > 1 && (
+        <select
+          aria-label="Photos du repère"
+          value={current.path}
+          onChange={(e) => select(e.target.value)}
+        >
+          {gallery.map((e) => (
+            <option key={e.path} value={e.path}>
+              {e.ref}
+            </option>
+          ))}
+        </select>
+      )}
+      <label>
+        Ajouter une photo · 20 Mo max.
+        <input
+          type="file"
+          disabled={busy}
+          accept="image/png,image/jpeg,image/webp"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            void run(async () => {
+              const ext = new Map([
+                ["image/jpeg", "jpg"],
+                ["image/png", "png"],
+                ["image/webp", "webp"],
+              ]).get(file.type);
+              if (!ext || !file.size || file.size > 20 * 1024 * 1024)
+                throw Error("JPEG, PNG ou WebP de 20 Mo maximum requis.");
+              const path = [
+                project,
+                r.dm.id,
+                crypto.randomUUID() + "." + ext,
+              ].join("/");
+              const uploaded = await store().upload(path, file);
+              if (uploaded.error) throw uploaded.error;
+              await append(r.dm, {
+                kind: "attachment",
+                category: "Photo réception",
+                marker: name,
+                zone: site,
+                idx: r.idx,
+                path,
+                ref: name + " · " + file.name,
+              });
+              select(path);
+            });
+          }}
+        />
+      </label>
     </section>
   );
 }
