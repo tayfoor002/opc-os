@@ -1,0 +1,123 @@
+.reels {
+  margin: 16px 0;
+  background: var(--card, #fff);
+  color: #18374b;
+  border-radius: 20px;
+  border: 1px solid #abc6d6;
+  overflow: hidden;
+}
+.reels header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 22px;
+  background:
+    radial-gradient(ellipse at 80% 10%, #165478, transparent 70%), #071d32;
+  color: white;
+}
+.reels header :is(h2, h3) {
+  color: white;
+  margin: 8px 0;
+}
+.reels strong {
+  font-size: 22px;
+  color: #75f1d9;
+}
+.reels small {
+  letter-spacing: 2px;
+  color: #aceaff;
+}
+.reels :is(nav, form, .drums) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.reels .drums {
+  flex: 1;
+  min-width: min(100%, 300px);
+  max-width: 510px;
+  flex-wrap: nowrap;
+}
+.reels .drums button {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  color: white;
+  background: #ffffff0d;
+  border: 1px solid #ffffff26;
+}
+.reels svg {
+  display: block;
+  max-width: 100%;
+  margin: auto;
+}
+.reels button,
+.reels input,
+.reels select {
+  border-radius: 10px;
+  border: 1px solid #adbfca;
+  background: white;
+  color: #163247;
+  max-width: 100%;
+  padding: 10px;
+}
+.reels button,
+.reels summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.reels :is(nav, details, form, p) {
+  padding: 12px 16px;
+}
+.reels header p {
+  padding: 0;
+}
+.reels button[aria-pressed="true"],
+.reels form button,
+.reels button:hover {
+  background: #08796e;
+  color: white;
+}
+.reels article {
+  margin: 16px;
+  border: 1px solid #c9dae4;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.reels article header {
+  justify-content: flex-start;
+}
+.reels progress {
+  display: block;
+  width: 100%;
+  accent-color: #27d3bd;
+}
+.reels nav b {
+  background: #dff5f0;
+  border-radius: 12px;
+  padding: 10px;
+}
+.reels [data-status="Non conforme"] {
+  background: #ffd8d2;
+  color: #832410;
+}
+.reels [data-status="VT à faire"] {
+  background: #ffedbb;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reels button:hover .spokes g,
+  .reels button[aria-pressed="true"] .spokes g {
+    animation: reelspin 4s linear infinite;
+  }
+  .reels button {
+    transition: background 0.25s;
+  }
+  @keyframes reelspin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}

@@ -226,6 +226,17 @@ export function ExcelInput({ zones, list, busy, save }: Props) {
                   </select>
                 </label>
                 <label>
+                  Famille de la demande
+                  <select
+                    value={d.family}
+                    onChange={(e) => update({ family: e.target.value })}
+                  >
+                    <option>Équipements</option>
+                    <option>Câbles et parois / PEHD</option>
+                    <option>Échantillons</option>
+                  </select>
+                </label>
+                <label>
                   Demandeur
                   <input
                     value={d.requester}

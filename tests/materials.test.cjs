@@ -10,6 +10,23 @@ new Function("exports", "require", ts.transpileModule(source, {
 }).outputText)(dm, require);
 
 const stock = {};
+const reelTools = {};
+new Function("exports", "require", ts.transpileModule(fs.readFileSync(require.resolve("../src/components/materials/reels.ts"),"utf8"), {
+  compilerOptions: {target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS}
+}).outputText)(reelTools,id=>id==="./dm"?dm:require(id));
+test("same DTR preserves each line and reel, VT follows latest rollout",()=>{
+  const items=[100,120].map(qty=>({code:"DTR1",unit:"m",qty}));
+  const events=items.map(({qty},idx)=>({kind:"receive",idx,qty,depot:"À répartir"}));
+  const read=()=>dm.lines({items,events}).flatMap(reelTools.reels);
+  assert.equal(read().length,0);
+  const first={idx:0,reel:"A",depot:"MITA"};
+  events.push({...first,kind:"split",qty:100},{...first,idx:1,reel:"B",kind:"split",qty:120},{...first,kind:"field",qty:40});
+  for(const category of reelTools.controls)events.push({...first,kind:"reel_test",category,result:"Conforme"});
+  assert.deepEqual(read().map(r=>[r.left,r.status]),[[60,"VT conforme"],[120,"En stock"]]);
+  events.push({...first,kind:"field",qty:60});
+  assert.equal(read()[0].status,"VT à faire");
+  assert.equal(read()[0].left,0);
+});
 const stockSource = fs.readFileSync(require.resolve("../src/components/materials/stock.ts"), "utf8");
 new Function("exports", "require", ts.transpileModule(stockSource, {
   compilerOptions: {target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS}

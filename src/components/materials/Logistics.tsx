@@ -73,7 +73,10 @@ const tabs = [
   "Synthèse",
   "Inventaire existant",
 ];
+import { Reels } from "./ReelPark";
+import { cableFamily } from "./reels";
 const labels = {
+  reel_test: "Contrôle touret",
   ship: "Expédition",
   surplus: "Surplus isolé",
   vt: "Vérification technique",
@@ -105,6 +108,8 @@ const blank = () => ({
 export function Logistics() {
   const db = useMemo(() => createClient(), []);
   const [project, setProject] = useState("");
+  const [family, setFamily] = useState("");
+  const familyOf = (d: DM) => d.items[0].source?.family || "Équipements";
   const [zones, setZones] = useState<Zone[]>([]);
   const [list, setList] = useState<DM[]>([]);
   const [needs, setNeeds] = useState<Need[]>([]);
@@ -326,7 +331,8 @@ export function Logistics() {
       reason: "",
     });
   }
-  const rows = list.flatMap(lines);
+  const allRows = list.flatMap(lines);
+  const rows = allRows.filter((r) => !family || familyOf(r.dm) === family);
   const images = new Map<string, string>();
   for (const d of [...list].reverse())
     for (const e of d.events)
@@ -468,6 +474,28 @@ export function Logistics() {
   }
   return (
     <div className="dm-wrap">
+      <div className="op-tools" aria-label="Familles de matériel">
+        {["", "Équipements", "Câbles et parois / PEHD", "Échantillons"].map(
+          (f) => (
+            <button
+              key={f}
+              aria-pressed={family === f}
+              onClick={() => {
+                setFamily(f);
+                Q("");
+                F("");
+                go(0);
+                panelSet("");
+              }}
+            >
+              {f === cableFamily
+                ? "Câbles, double parois et PEHD"
+                : f || "Tout le matériel"}{" "}
+              · {list.filter((d) => !f || familyOf(d) === f).length}
+            </button>
+          ),
+        )}
+      </div>
       <div className="op-tools">
         <button
           disabled={!project}
@@ -494,7 +522,10 @@ export function Logistics() {
         </button>
       </div>
       {panel === "balance" && (
-        <MaterialBalance {...{ rows, zone, trace, open, run, busy }} />
+        <MaterialBalance {...{ rows: allRows, zone, trace, open, run, busy }} />
+      )}
+      {family === cableFamily && !panel && (
+        <Reels {...{ rows, zones, busy, run, append }} />
       )}
       {panel === "codes" && (
         <Codes
@@ -521,7 +552,7 @@ export function Logistics() {
         <Plans
           {...{
             list,
-            rows,
+            rows: allRows.filter((r) => familyOf(r.dm) !== cableFamily),
             project,
             zones,
             zone,
@@ -624,7 +655,7 @@ export function Logistics() {
                   <Reservations {...view} />
                 </section>
                 <Alerts
-                  rows={rows}
+                  rows={allRows}
                   needs={needs}
                   failed={failed}
                   filter={filter}
@@ -760,7 +791,7 @@ export function Logistics() {
                   }
                 >
                   <span>
-                    <b>{code(d.number)}</b>
+                    <b>{code(d.number)}</b> · {familyOf(d)}
                     {openIssues(d).length > 0 && (
                       <span className="mat-issue">
                         {openIssues(d).length} problème(s) ouvert(s)
@@ -1106,7 +1137,7 @@ export function Logistics() {
                         value={v.code}
                         onChange={(e) => {
                           const c = e.target.value;
-                          const known = rows.find(
+                          const known = allRows.find(
                             (r) => key(r.item.code) === key(c),
                           )?.item;
                           change(
@@ -1434,209 +1465,229 @@ export function Logistics() {
                     Lier à {code(dm.number)}
                   </button>
                 </details>
-                <details>
-                  <summary>Réception et affectation terrain</summary>
-                  <Targets
-                    rows={lines(dm)}
-                    zone={zone}
-                    choose={(r, kind, depot) =>
-                      M({
-                        ...move,
-                        idx: r.idx,
-                        kind,
-                        depot,
-                        zone: "",
-                        qty: "",
-                        reason: "",
-                      })
-                    }
-                  />
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const fields = new FormData(e.currentTarget);
-                      void run(() =>
-                        append(dm, {
-                          person: String(fields.get("person") || "").trim(),
-                          reason: String(fields.get("comment") || "").trim(),
-                          kind: move.kind,
-                          idx: move.idx,
-                          depot: move.depot,
-                          qty: +move.qty,
-                          ...(move.kind === "field"
-                            ? { zone: actual, reason: move.reason }
-                            : {}),
-                        }),
-                      );
+                {familyOf(dm) === cableFamily ? (
+                  <button
+                    onClick={() => {
+                      open("");
+                      setFamily(cableFamily);
+                      panelSet("");
+                      go(0);
+                      window.scrollTo(0, 0);
                     }}
                   >
-                    <label>
-                      Article
-                      <select
-                        value={move.idx}
-                        onChange={(e) =>
-                          M({
-                            ...move,
-                            idx: +e.target.value,
-                            kind:
-                              lines(dm)[+e.target.value].unassigned > 0
-                                ? "split"
-                                : "receive",
-                            qty: "",
-                            zone: "",
-                            reason: "",
-                          })
-                        }
-                      >
-                        {dm.items.map((i, j) => (
-                          <option key={j} value={j}>
-                            {j + 1} · {i.code} · {dmRows[j].item.name} ·{" "}
-                            {zone(i.zone)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {!cur.field && (
-                      <Qualify
-                        key={dm.id + move.idx + dm.revision}
-                        {...{ dm, project, busy, append, run, zones }}
-                        idx={move.idx}
-                      />
-                    )}
-                    <div className="dm-fields">
+                    Gérer les tourets et les tests
+                  </button>
+                ) : (
+                  <details>
+                    <summary>Réception et affectation terrain</summary>
+                    <Targets
+                      rows={lines(dm)}
+                      zone={zone}
+                      choose={(r, kind, depot) =>
+                        M({
+                          ...move,
+                          idx: r.idx,
+                          kind,
+                          depot,
+                          zone: "",
+                          qty: "",
+                          reason: "",
+                        })
+                      }
+                    />
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const fields = new FormData(e.currentTarget);
+                        void run(() =>
+                          append(dm, {
+                            person: String(fields.get("person") || "").trim(),
+                            reason: String(fields.get("comment") || "").trim(),
+                            kind: move.kind,
+                            idx: move.idx,
+                            depot: move.depot,
+                            qty: +move.qty,
+                            ...(move.kind === "field"
+                              ? { zone: actual, reason: move.reason }
+                              : {}),
+                          }),
+                        );
+                      }}
+                    >
                       <label>
-                        Mouvement
+                        Article
                         <select
-                          value={move.kind}
+                          value={move.idx}
                           onChange={(e) =>
                             M({
                               ...move,
-                              kind: e.target.value as
-                                | "receive"
-                                | "field"
-                                | "split"
-                                | "ship"
-                                | "surplus",
+                              idx: +e.target.value,
+                              kind:
+                                lines(dm)[+e.target.value].unassigned > 0
+                                  ? "split"
+                                  : "receive",
                               qty: "",
+                              zone: "",
+                              reason: "",
                             })
                           }
                         >
-                          {cur.unassigned > 0 && (
-                            <option value="split">
-                              Répartir le stock déjà reçu
+                          {dm.items.map((i, j) => (
+                            <option key={j} value={j}>
+                              {j + 1} · {i.code} · {dmRows[j].item.name} ·{" "}
+                              {zone(i.zone)}
                             </option>
-                          )}
-                          <option value="ship">Expédition confirmée</option>
-                          <option value="receive">Réception au dépôt</option>
-                          {cur.waiting === 0 && (
-                            <option value="surplus">
-                              Surplus · hors stock
-                            </option>
-                          )}
-                          <option value="field">Sortie vers le terrain</option>
-                        </select>
-                      </label>
-                      <label>
-                        Dépôt réel
-                        <select
-                          value={move.depot}
-                          onChange={(e) =>
-                            M({ ...move, depot: e.target.value, qty: "" })
-                          }
-                        >
-                          {depots.map((v) => (
-                            <option key={v}>{v}</option>
                           ))}
                         </select>
                       </label>
-                      <label>
-                        Demandé {cur.item.qty} {cur.item.unit} · Reçu{" "}
-                        {cur.received} {cur.item.unit} · Reste {cur.waiting}{" "}
-                        {cur.item.unit}
-                        <strong style={{ display: "block", color: "#085985" }}>
-                          {move.kind === "surplus"
-                            ? "Excédent hors stock"
-                            : "Quantité · max " + max + " " + cur.item.unit}
-                        </strong>
-                        <input
-                          type="number"
-                          required
-                          min="0.000001"
-                          step="0.000001"
-                          max={max}
-                          value={move.qty}
-                          onChange={(e) => M({ ...move, qty: e.target.value })}
+                      {!cur.field && (
+                        <Qualify
+                          key={dm.id + move.idx + dm.revision}
+                          {...{ dm, project, busy, append, run, zones }}
+                          idx={move.idx}
                         />
-                      </label>
-                      {["receive", "ship", "surplus"].includes(move.kind) && (
-                        <div key={move.idx + move.kind + dm.revision}>
-                          <label>
-                            {move.kind === "ship"
-                              ? "Expédié par"
-                              : "Réceptionné par"}
-                            <input required name="person" />
-                          </label>
-                          <label>
-                            Commentaire{" "}
-                            {move.kind === "surplus" ? "obligatoire" : ""}
-                            <input
-                              name="comment"
-                              required={move.kind === "surplus"}
-                            />
-                          </label>
-                          {move.kind === "receive" && (
-                            <p>
-                              Réception partielle possible. Pour un surplus,
-                              réceptionnez d’abord le solde puis déclarez
-                              l’excédent hors stock.
-                            </p>
-                          )}
-                        </div>
                       )}
-                      {move.kind === "field" && (
-                        <>
-                          <label>
-                            Zone réelle
-                            <select
-                              required
-                              value={actual}
-                              onChange={(e) =>
-                                M({ ...move, zone: e.target.value })
-                              }
-                            >
-                              <option value="">Choisir le site réel</option>
-                              {options}
-                            </select>
-                          </label>
-                          {actual !== cur.item.zone && (
+                      <div className="dm-fields">
+                        <label>
+                          Mouvement
+                          <select
+                            value={move.kind}
+                            onChange={(e) =>
+                              M({
+                                ...move,
+                                kind: e.target.value as
+                                  | "receive"
+                                  | "field"
+                                  | "split"
+                                  | "ship"
+                                  | "surplus",
+                                qty: "",
+                              })
+                            }
+                          >
+                            {cur.unassigned > 0 && (
+                              <option value="split">
+                                Répartir le stock déjà reçu
+                              </option>
+                            )}
+                            <option value="ship">Expédition confirmée</option>
+                            <option value="receive">Réception au dépôt</option>
+                            {cur.waiting === 0 && (
+                              <option value="surplus">
+                                Surplus · hors stock
+                              </option>
+                            )}
+                            <option value="field">
+                              Sortie vers le terrain
+                            </option>
+                          </select>
+                        </label>
+                        <label>
+                          Dépôt réel
+                          <select
+                            value={move.depot}
+                            onChange={(e) =>
+                              M({ ...move, depot: e.target.value, qty: "" })
+                            }
+                          >
+                            {depots.map((v) => (
+                              <option key={v}>{v}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          Demandé {cur.item.qty} {cur.item.unit} · Reçu{" "}
+                          {cur.received} {cur.item.unit} · Reste {cur.waiting}{" "}
+                          {cur.item.unit}
+                          <strong
+                            style={{ display: "block", color: "#085985" }}
+                          >
+                            {move.kind === "surplus"
+                              ? "Excédent hors stock"
+                              : "Quantité · max " + max + " " + cur.item.unit}
+                          </strong>
+                          <input
+                            type="number"
+                            required
+                            min="0.000001"
+                            step="0.000001"
+                            max={max}
+                            value={move.qty}
+                            onChange={(e) =>
+                              M({ ...move, qty: e.target.value })
+                            }
+                          />
+                        </label>
+                        {["receive", "ship", "surplus"].includes(move.kind) && (
+                          <div key={move.idx + move.kind + dm.revision}>
                             <label>
-                              Motif de réaffectation
+                              {move.kind === "ship"
+                                ? "Expédié par"
+                                : "Réceptionné par"}
+                              <input required name="person" />
+                            </label>
+                            <label>
+                              Commentaire{" "}
+                              {move.kind === "surplus" ? "obligatoire" : ""}
                               <input
-                                required
-                                value={move.reason}
-                                onChange={(e) =>
-                                  M({ ...move, reason: e.target.value })
-                                }
+                                name="comment"
+                                required={move.kind === "surplus"}
                               />
                             </label>
-                          )}
-                        </>
-                      )}
-                    </div>
-                    <button
-                      disabled={
-                        busy ||
-                        !max ||
-                        max <= 0 ||
-                        cur.item.unit === "?" ||
-                        (move.kind === "field" && !actual)
-                      }
-                      className="dm-primary"
-                    >
-                      Enregistrer le mouvement
-                    </button>
-                  </form>
-                </details>
+                            {move.kind === "receive" && (
+                              <p>
+                                Réception partielle possible. Pour un surplus,
+                                réceptionnez d’abord le solde puis déclarez
+                                l’excédent hors stock.
+                              </p>
+                            )}
+                          </div>
+                        )}
+                        {move.kind === "field" && (
+                          <>
+                            <label>
+                              Zone réelle
+                              <select
+                                required
+                                value={actual}
+                                onChange={(e) =>
+                                  M({ ...move, zone: e.target.value })
+                                }
+                              >
+                                <option value="">Choisir le site réel</option>
+                                {options}
+                              </select>
+                            </label>
+                            {actual !== cur.item.zone && (
+                              <label>
+                                Motif de réaffectation
+                                <input
+                                  required
+                                  value={move.reason}
+                                  onChange={(e) =>
+                                    M({ ...move, reason: e.target.value })
+                                  }
+                                />
+                              </label>
+                            )}
+                          </>
+                        )}
+                      </div>
+                      <button
+                        disabled={
+                          busy ||
+                          !max ||
+                          max <= 0 ||
+                          cur.item.unit === "?" ||
+                          (move.kind === "field" && !actual)
+                        }
+                        className="dm-primary"
+                      >
+                        Enregistrer le mouvement
+                      </button>
+                    </form>
+                  </details>
+                )}
                 <h3>Historique</h3>
                 <div className="lg-timeline">
                   {[...dm.events].reverse().map((e, i) => (
@@ -1649,7 +1700,7 @@ export function Logistics() {
                             : labels[e.kind]}
                       </b>{" "}
                       {e.names?.join(", ")} {e.marker} {e.person} {e.result}{" "}
-                      {e.part} {e.category} {e.unit} {e.ref}{" "}
+                      {e.reel} {e.part} {e.category} {e.unit} {e.ref}{" "}
                       {e.sheet && "· feuille " + e.sheet}{" "}
                       {e.idx !== undefined && dm.items[e.idx].code} {e.qty}{" "}
                       {e.depot} {e.zone && " → " + zone(e.zone)} {e.reason}

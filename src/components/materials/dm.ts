@@ -1,6 +1,7 @@
 import type { WorkBook } from "xlsx";
 export const depots = ["MITA", "Mansouriah"];
 export type Source = {
+  family?: string;
   pendingMITA?: boolean;
   file: string;
   sheet: string;
@@ -27,6 +28,7 @@ export type Item = {
   palette: string;
 };
 export type EventDM = {
+  reel?: string;
   removed?: boolean;
   paletteAction?: "apply" | "clear";
   note?: string;
@@ -51,6 +53,7 @@ export type EventDM = {
   path?: string;
   unit?: string;
   kind:
+    | "reel_test"
     | "ship"
     | "surplus"
     | "vt"
@@ -275,7 +278,7 @@ export async function readBook(file: File) {
       ref: text("DEMANDE D"),
       items,
       recipient: text("DESTINATAIRE"),
-      zone: text("GARE"),
+      zone: text("ZONE") || text("GARE"),
       date: iso,
       rawDate: raw,
       requester: text("DEMANDEUR"),

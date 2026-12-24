@@ -29,6 +29,7 @@ export function draft(s: Sheet, zones: Zone[]) {
   return {
     s,
     chosen: false,
+    family: "Équipements",
     ref: s.ref === s.sheet ? s.ref : "",
     date: s.date,
     requester: s.requester,
@@ -104,6 +105,7 @@ export async function payload(d: Draft, project: string) {
     hex.slice(20),
   ].join("-");
   const source = {
+    family: d.family,
     file: s.file,
     sheet: s.sheet,
     ref,
